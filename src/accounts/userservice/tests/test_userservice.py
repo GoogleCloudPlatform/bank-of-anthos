@@ -114,8 +114,8 @@ class TestUserservice(unittest.TestCase):
         # assert all keys are equal except for hashed pwd
         self.assertEqual(user_object, expected_user_object)
 
-    def test_create_user_existing_409_status_code_error_message(self):
-        """test creating a new user who already exists in the DB"""
+    def test_create_user_existing_400_status_code_generic_error_message(self):
+        """test creating a new user who already exists returns generic 400"""
         # mock return value of get_user which checks if user exists
         self.mocked_db.return_value.get_user.return_value = {}
         example_user_request = EXAMPLE_USER_REQUEST.copy()
@@ -123,13 +123,9 @@ class TestUserservice(unittest.TestCase):
         example_user_request['username'] = 'foo'
         # send request to test client
         response = self.test_app.post('/users', data=example_user_request)
-        # assert 409 response code
-        self.assertEqual(response.status_code, 409)
-        # assert we get correct error message
-        self.assertEqual(
-            response.data,
-            'user {} already exists'.format(example_user_request['username']).encode()
-        )
+        # assert 400 response code with generic message (no username enumeration)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, b'unable to create user')
 
     def test_create_user_sql_error_500_status_code_error_message(self):
         """test creating a new user but throws SQL error when trying to add"""
@@ -200,7 +196,7 @@ class TestUserservice(unittest.TestCase):
         # set private key
         self.flask_app.config['PRIVATE_KEY'] = EXAMPLE_PRIVATE_KEY
         # send request to test client
-        response = self.test_app.get('/login', query_string=example_user_request)
+        response = self.test_app.post('/login', data=example_user_request)
         # assert 200 response
         self.assertEqual(response.status_code, 200)
         # assert we get a json response with just token key
@@ -216,6 +212,11 @@ class TestUserservice(unittest.TestCase):
             "{} {}".format(EXAMPLE_USER['firstname'], EXAMPLE_USER['lastname']),
         )
 
+    def test_login_get_method_not_allowed(self):
+        """test GET /login is rejected so credentials are not sent in URL"""
+        response = self.test_app.get('/login', query_string=EXAMPLE_USER_REQUEST)
+        self.assertEqual(response.status_code, 405)
+
     # mock check pw to return false
     @patch('bcrypt.checkpw', return_value=False)
     def test_login_invalid_password_401_status_code_error_message(self, _mock_checkpw):
@@ -224,28 +225,36 @@ class TestUserservice(unittest.TestCase):
         example_user = EXAMPLE_USER.copy()
         example_user_request = EXAMPLE_USER_REQUEST.copy()
         self.mocked_db.return_value.get_user.return_value = example_user
-        response = self.test_app.get('/login', query_string=example_user_request)
+        response = self.test_app.post('/login', data=example_user_request)
         # assert 401 response
         self.assertEqual(response.status_code, 401)
-        # assert we get correct error message
-        self.assertEqual(response.data, b'invalid login')
+        # assert uniform error message
+        self.assertEqual(response.data, b'invalid username or password')
 
-    def test_login_non_existent_user_404_status_code_error_message(self):
-        """test logging in with a user that does not exist"""
+    def test_login_non_existent_user_401_status_code_uniform_error_message(self):
+        """test logging in with a user that does not exist returns same 401"""
         # mock return value of get_user which checks if user exists as None
         self.mocked_db.return_value.get_user.return_value = None
         # example user request
         example_user_request = EXAMPLE_USER_REQUEST.copy()
         example_user_request['username'] = 'foo'
         # send request to test client
-        response = self.test_app.get('/login', query_string=example_user_request)
-        # assert 404 response
-        self.assertEqual(response.status_code, 404)
-        # assert we get correct error message
-        self.assertEqual(
-            response.data,
-            'user {} does not exist'.format(example_user_request['username']).encode()
-        )
+        response = self.test_app.post('/login', data=example_user_request)
+        # assert 401 response identical to wrong password (no username enumeration)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data, b'invalid username or password')
+
+    @patch('bcrypt.checkpw', return_value=False)
+    def test_login_rate_limiting_returns_429(self, _mock_checkpw):
+        """test repeated failed login attempts trigger 429 rate limiting"""
+        example_user = EXAMPLE_USER.copy()
+        example_user_request = EXAMPLE_USER_REQUEST.copy()
+        self.mocked_db.return_value.get_user.return_value = example_user
+        for _ in range(10):
+            resp = self.test_app.post('/login', data=example_user_request)
+            self.assertEqual(resp.status_code, 401)
+        resp = self.test_app.post('/login', data=example_user_request)
+        self.assertEqual(resp.status_code, 429)
 
     def test_create_user_400_status_code_invalid_username(self,):
         """test adding a contact with invalid labels """

@@ -18,12 +18,15 @@
 # Module imports
 import concurrent.futures
 import datetime
+import hashlib
+import hmac
 import json
 import logging
 import os
 import socket
 from decimal import Decimal, DecimalException
 from time import sleep
+from urllib.parse import urlparse
 
 import requests
 from requests.exceptions import HTTPError, RequestException
@@ -161,6 +164,7 @@ def create_app():
                                bank_name=os.getenv('BANK_NAME', 'Bank of Anthos'),
                                cluster_name=cluster_name,
                                contacts=api_response[CONTACTS_NAME],
+                               csrf_token=_generate_csrf_token(token),
                                cymbal_logo=os.getenv('CYMBAL_LOGO', 'false'),
                                history=api_response[TRANSACTION_LIST_NAME],
                                message=request.args.get('msg', None),
@@ -215,6 +219,9 @@ def create_app():
             # user isn't authenticated
             app.logger.error('Error submitting payment: user is not authenticated.')
             return abort(401)
+        if not _verify_csrf(token):
+            app.logger.error('Error submitting payment: CSRF validation failed.')
+            return abort(403)
         try:
             account_id = decode_token(token)['acct']
             recipient = request.form['account_num']
@@ -277,6 +284,9 @@ def create_app():
             # user isn't authenticated
             app.logger.error('Error submitting deposit: user is not authenticated.')
             return abort(401)
+        if not _verify_csrf(token):
+            app.logger.error('Error submitting deposit: CSRF validation failed.')
+            return abort(403)
         try:
             # get account id from token
             account_id = decode_token(token)['acct']
@@ -442,9 +452,13 @@ def create_app():
     def _login_helper(username, password, request_args):
         try:
             app.logger.debug('Logging in.')
-            req = requests.get(url=app.config["LOGIN_URI"],
-                               params={'username': username, 'password': password},
-                               timeout=app.config['BACKEND_TIMEOUT']*2)
+            fwd_headers = {}
+            if request.remote_addr:
+                fwd_headers['X-Forwarded-For'] = request.remote_addr
+            req = requests.post(url=app.config["LOGIN_URI"],
+                                data={'username': username, 'password': password},
+                                headers=fwd_headers,
+                                timeout=app.config['BACKEND_TIMEOUT']*2)
             req.raise_for_status()  # Raise on HTTP Status code 4XX or 5XX
 
             # login success
@@ -452,21 +466,35 @@ def create_app():
             claims = decode_token(token)
             max_age = claims['exp'] - claims['iat']
 
-            if ('response_type' in request_args and
-                'state' in request_args and
-                'redirect_uri' in request_args and
-                    request_args['response_type'] == 'code'):
-                resp = make_response(redirect(url_for('consent',
-                                                      state=request_args['state'],
-                                                      redirect_uri=request_args['redirect_uri'],
-                                                      app_name=request_args['app_name'],
-                                                      _external=True,
-                                                      _scheme=app.config['SCHEME'])))
+            if request_args.get('response_type') == 'code':
+                redirect_uri = request_args.get('redirect_uri')
+                if not _is_valid_oauth_redirect_uri(redirect_uri):
+                    app.logger.error('Invalid OAuth redirect_uri in login flow.')
+                    return redirect(url_for('login',
+                                            msg='Error: Invalid redirect_uri',
+                                            _external=True,
+                                            _scheme=app.config['SCHEME']))
+                if 'state' in request_args:
+                    resp = make_response(redirect(url_for('consent',
+                                                          state=request_args['state'],
+                                                          redirect_uri=redirect_uri,
+                                                          app_name=request_args.get('app_name'),
+                                                          _external=True,
+                                                          _scheme=app.config['SCHEME'])))
+                else:
+                    resp = make_response(redirect(url_for('home',
+                                                          _external=True,
+                                                          _scheme=app.config['SCHEME'])))
             else:
                 resp = make_response(redirect(url_for('home',
                                                       _external=True,
                                                       _scheme=app.config['SCHEME'])))
-            resp.set_cookie(app.config['TOKEN_NAME'], token, max_age=max_age)
+            resp.set_cookie(app.config['TOKEN_NAME'],
+                            token,
+                            max_age=max_age,
+                            httponly=True,
+                            secure=(app.config['SCHEME'] == 'https'),
+                            samesite='Lax')
             app.logger.info('Successfully logged in.')
             return resp
         except (RequestException, HTTPError) as err:
@@ -484,6 +512,12 @@ def create_app():
         already logged in and consented.
         """
         redirect_uri = request.args.get('redirect_uri')
+        if not _is_valid_oauth_redirect_uri(redirect_uri):
+            app.logger.error('Invalid OAuth redirect_uri on GET /consent.')
+            return redirect(url_for('login',
+                                    msg='Error: Invalid redirect_uri',
+                                    _external=True,
+                                    _scheme=app.config['SCHEME']))
         state = request.args.get('state')
         app_name = request.args.get('app_name')
         token = request.cookies.get(app.config['TOKEN_NAME'])
@@ -498,6 +532,7 @@ def create_app():
                                    app_name=app_name,
                                    bank_name=os.getenv('BANK_NAME', 'Bank of Anthos'),
                                    cluster_name=cluster_name,
+                                   csrf_token=_generate_csrf_token(token),
                                    cymbal_logo=os.getenv('CYMBAL_LOGO', 'false'),
                                    platform=platform,
                                    platform_display_name=platform_display_name,
@@ -519,23 +554,46 @@ def create_app():
         """
         Check consent, write cookie if yes, and redirect accordingly
         """
-        consent = request.args['consent']
-        state = request.args['state']
-        redirect_uri = request.args['redirect_uri']
         token = request.cookies.get(app.config['TOKEN_NAME'])
+        if not verify_token(token):
+            app.logger.error('Error submitting consent: user is not authenticated.')
+            return abort(401)
+        if not _verify_csrf(token):
+            app.logger.error('Error submitting consent: CSRF validation failed.')
+            return abort(403)
 
-        app.logger.debug('Checking consent. consent: %s', consent)
+        consent_val = request.args.get('consent')
+        state = request.args.get('state')
+        redirect_uri = request.args.get('redirect_uri')
+        if not _is_valid_oauth_redirect_uri(redirect_uri):
+            app.logger.error('Invalid OAuth redirect_uri on POST /consent.')
+            return redirect(url_for('login',
+                                    msg='Error: Invalid redirect_uri',
+                                    _external=True,
+                                    _scheme=app.config['SCHEME']))
 
-        if consent == "true":
+        app.logger.debug('Checking consent. consent: %s', consent_val)
+
+        if consent_val == "true":
             app.logger.info('User consent granted.')
             resp = _auth_callback_helper(state, redirect_uri, token)
-            resp.set_cookie(app.config['CONSENT_COOKIE'], 'true')
+            resp.set_cookie(app.config['CONSENT_COOKIE'],
+                            'true',
+                            httponly=True,
+                            secure=(app.config['SCHEME'] == 'https'),
+                            samesite='Lax')
         else:
             app.logger.info('User consent denied.')
             resp = make_response(redirect(redirect_uri + '#error=access_denied', 302))
         return resp
 
     def _auth_callback_helper(state, redirect_uri, token):
+        if not _is_valid_oauth_redirect_uri(redirect_uri):
+            app.logger.error('Invalid OAuth redirect_uri in auth callback.')
+            return redirect(url_for('login',
+                                    msg='Error: Invalid redirect_uri',
+                                    _external=True,
+                                    _scheme=app.config['SCHEME']))
         try:
             app.logger.debug('Retrieving authorization code.')
             callback_response = requests.post(url=redirect_uri,
@@ -543,15 +601,30 @@ def create_app():
                                               timeout=app.config['BACKEND_TIMEOUT'],
                                               allow_redirects=False)
             if callback_response.status_code == requests.codes.found:
-                app.logger.info('Successfully retrieved auth code.')
-                location = callback_response.headers['Location']
-                return make_response(redirect(location, 302))
+                location = callback_response.headers.get('Location', '')
+                allowed_parsed = urlparse(os.environ['ALLOWED_OAUTH_REDIRECT_URI'])
+                location_parsed = urlparse(location)
+                if (location_parsed.scheme == allowed_parsed.scheme and
+                        location_parsed.netloc == allowed_parsed.netloc):
+                    app.logger.info('Successfully retrieved auth code.')
+                    return make_response(redirect(location, 302))
+                app.logger.error('Callback Location header outside allowed OAuth origin.')
+                return redirect(url_for('login',
+                                        msg='Error: Invalid redirect_uri',
+                                        _external=True,
+                                        _scheme=app.config['SCHEME']))
 
             app.logger.error('Unexpected response status: %s', callback_response.status_code)
-            return make_response(redirect(redirect_uri + '#error=server_error', 302))
+            return redirect(url_for('login',
+                                    msg='Error: Authorization failed',
+                                    _external=True,
+                                    _scheme=app.config['SCHEME']))
         except requests.exceptions.RequestException as err:
             app.logger.error('Error retrieving auth code: %s', str(err))
-        return make_response(redirect(redirect_uri + '#error=server_error', 302))
+        return redirect(url_for('login',
+                                msg='Error: Authorization failed',
+                                _external=True,
+                                _scheme=app.config['SCHEME']))
 
     @app.route("/signup", methods=['GET'])
     def signup_page():
@@ -584,8 +657,12 @@ def create_app():
         try:
             # create user
             app.logger.debug('Creating new user.')
+            fwd_headers = {}
+            if request.remote_addr:
+                fwd_headers['X-Forwarded-For'] = request.remote_addr
             resp = requests.post(url=app.config["USERSERVICE_URI"],
                                  data=request.form,
+                                 headers=fwd_headers,
                                  timeout=app.config['BACKEND_TIMEOUT'])
             if resp.status_code == 201:
                 # user created. Attempt login
@@ -612,6 +689,37 @@ def create_app():
         resp.delete_cookie(app.config['TOKEN_NAME'])
         resp.delete_cookie(app.config['CONSENT_COOKIE'])
         return resp
+
+    def _is_valid_oauth_redirect_uri(redirect_uri):
+        """Validate redirect_uri against ALLOWED_OAUTH_REDIRECT_URI (exact match)."""
+        allowed_uri = os.environ.get('ALLOWED_OAUTH_REDIRECT_URI')
+        if not allowed_uri or not redirect_uri:
+            return False
+        return hmac.compare_digest(redirect_uri, allowed_uri)
+
+    def _generate_csrf_token(token):
+        """Generate a session-bound CSRF token using HMAC-SHA256."""
+        csrf_key = os.environ.get('CSRF_SECRET', app.config['PUBLIC_KEY']).encode('utf-8')
+        return hmac.new(csrf_key, token.encode('utf-8'), hashlib.sha256).hexdigest()
+
+    def _verify_csrf(token):
+        """Verify Origin header (if present) and session-bound CSRF token."""
+        origin = request.headers.get('Origin')
+        if origin:
+            parsed_origin = urlparse(origin)
+            if parsed_origin.netloc != request.host:
+                app.logger.error('CSRF check failed: Origin mismatch (%s != %s).',
+                                 parsed_origin.netloc, request.host)
+                return False
+        submitted = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token')
+        if not submitted or not token:
+            app.logger.error('CSRF check failed: missing CSRF token.')
+            return False
+        expected = _generate_csrf_token(token)
+        if not hmac.compare_digest(submitted, expected):
+            app.logger.error('CSRF check failed: invalid CSRF token.')
+            return False
+        return True
 
     def decode_token(token):
         return jwt.decode(algorithms='RS256',
