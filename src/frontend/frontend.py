@@ -26,7 +26,7 @@ import os
 import socket
 from decimal import Decimal, DecimalException
 from time import sleep
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import requests
 from requests.exceptions import HTTPError, RequestException
@@ -572,11 +572,12 @@ def create_app():
                                     _external=True,
                                     _scheme=app.config['SCHEME']))
 
+        allowed_uri = os.environ['ALLOWED_OAUTH_REDIRECT_URI']
         app.logger.debug('Checking consent. consent: %s', consent_val)
 
         if consent_val == "true":
             app.logger.info('User consent granted.')
-            resp = _auth_callback_helper(state, redirect_uri, token)
+            resp = _auth_callback_helper(state, allowed_uri, token)
             resp.set_cookie(app.config['CONSENT_COOKIE'],
                             'true',
                             httponly=True,
@@ -584,7 +585,7 @@ def create_app():
                             samesite='Lax')
         else:
             app.logger.info('User consent denied.')
-            resp = make_response(redirect(redirect_uri + '#error=access_denied', 302))
+            resp = make_response(redirect(allowed_uri + '#error=access_denied', 302))
         return resp
 
     def _auth_callback_helper(state, redirect_uri, token):
@@ -594,20 +595,30 @@ def create_app():
                                     msg='Error: Invalid redirect_uri',
                                     _external=True,
                                     _scheme=app.config['SCHEME']))
+        allowed_uri = os.environ['ALLOWED_OAUTH_REDIRECT_URI']
         try:
             app.logger.debug('Retrieving authorization code.')
-            callback_response = requests.post(url=redirect_uri,
+            callback_response = requests.post(url=allowed_uri,
                                               data={'state': state, 'id_token': token},
                                               timeout=app.config['BACKEND_TIMEOUT'],
                                               allow_redirects=False)
             if callback_response.status_code == requests.codes.found:
                 location = callback_response.headers.get('Location', '')
-                allowed_parsed = urlparse(os.environ['ALLOWED_OAUTH_REDIRECT_URI'])
+                allowed_parsed = urlparse(allowed_uri)
                 location_parsed = urlparse(location)
+                safe_path = '/' + location_parsed.path.replace('\\', '').lstrip('/')
                 if (location_parsed.scheme == allowed_parsed.scheme and
                         location_parsed.netloc == allowed_parsed.netloc):
+                    safe_location = urlunparse((
+                        allowed_parsed.scheme,
+                        allowed_parsed.netloc,
+                        safe_path,
+                        location_parsed.params,
+                        location_parsed.query,
+                        location_parsed.fragment,
+                    ))
                     app.logger.info('Successfully retrieved auth code.')
-                    return make_response(redirect(location, 302))
+                    return make_response(redirect(safe_location, 302))
                 app.logger.error('Callback Location header outside allowed OAuth origin.')
                 return redirect(url_for('login',
                                         msg='Error: Invalid redirect_uri',
