@@ -9,7 +9,7 @@ Implemented in Python with Flask.
 
 | Endpoint            | Type  | Auth? | Description                                                      |
 | ------------------- | ----- | ----- | ---------------------------------------------------------------- |
-| `/login`            | GET   |       |  Returns a JWT if authentication is successful.                  |
+| `/login`            | POST  |       |  Returns a JWT if authentication is successful.                  |
 | `/ready`            | GET   |       |  Readiness probe endpoint.                                       |
 | `/users`            | POST  |       |  Validates and creates a new user record.                        |
 | `/version`          | GET   |       |  Returns the contents of `$VERSION`                              |

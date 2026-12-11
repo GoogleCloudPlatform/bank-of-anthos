@@ -108,8 +108,23 @@ steps:
       kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
       skaffold deploy --namespace="${NAMESPACE}" --build-artifacts=/workspace/artifacts.json --assume-yes --profile=development --iterative-status-check=false
 
+      FRONTEND_IP=""
+      for i in $(seq 1 36); do
+        FRONTEND_IP=$(kubectl get service frontend --namespace "${NAMESPACE}" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        if [[ -n "${FRONTEND_IP}" ]] && python3 -c "import urllib.request; urllib.request.urlopen('http://${FRONTEND_IP}/ready', timeout=5)" > /dev/null 2>&1; then
+          echo "Frontend LoadBalancer is reachable at http://${FRONTEND_IP}"
+          break
+        fi
+        echo "Waiting for frontend LoadBalancer to become reachable (attempt ${i}/36)..."
+        sleep 5
+      done
+      if [[ -z "${FRONTEND_IP}" ]]; then
+        echo "ERROR: Timed out waiting for frontend LoadBalancer IP."
+        exit 1
+      fi
+
       cat <<EOT >> .env
-      CYPRESS_baseUrl=http://$(kubectl get service frontend --namespace "${NAMESPACE}" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+      CYPRESS_baseUrl=http://${FRONTEND_IP}
       ROLLOUT=${ROLLOUT}
       EOT
       cat .env
