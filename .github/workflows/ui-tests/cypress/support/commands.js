@@ -120,18 +120,21 @@ Cypress.Commands.add('transferRequest', (recipientAccount, paymentAmount) => {
     const contact_account_num = ''
     const contact_label = ''
 
-      return cy.request({
-        method: 'POST',
-        url: '/payment', 
-        form: true, 
-        body: {
-            account_num: recipientAccount,
-            contact_account_num: contact_account_num,
-            contact_label: contact_label,
-            amount: paymentAmount,
-            uuid: id
-        },
-      })
+    return cy.get('#payment-form input[name="csrf_token"]').invoke('val').then((csrfToken) => {
+        return cy.request({
+            method: 'POST',
+            url: '/payment',
+            form: true,
+            body: {
+                account_num: recipientAccount,
+                contact_account_num: contact_account_num,
+                contact_label: contact_label,
+                amount: paymentAmount,
+                uuid: id,
+                csrf_token: csrfToken
+            },
+        })
+    })
 
 })
 
