@@ -39,7 +39,7 @@ steps:
     id: download-skaffold-cache
     args: ['storage', 'cp', $_CACHE_URI, '/workspace/cache']
     timeout: 120s
-  - name: gcr.io/k8s-skaffold/skaffold:v2.22.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: build-and-push-images
     script: |
       #!/bin/bash
@@ -55,14 +55,14 @@ steps:
     id: upload-skaffold-cache
     args: ['storage', 'cp', '/workspace/$_CACHE',  $_CACHE_URI]
     timeout: 120s
-  - name: gcr.io/k8s-skaffold/skaffold:v2.22.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: run-tests
     script: |
       #!/bin/bash
       set -x
       apt-get update && apt-get -y install curl && curl -LsSf https://astral.sh/uv/install.sh | sh && mv $HOME/.local/bin/uv* /usr/local/bin/
       skaffold test --build-artifacts=/workspace/artifacts.json --assume-yes --profile=development
-  - name: gcr.io/k8s-skaffold/skaffold:v2.22.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: deploy-verify-and-cleanup
     script: |
       #!/bin/bash
