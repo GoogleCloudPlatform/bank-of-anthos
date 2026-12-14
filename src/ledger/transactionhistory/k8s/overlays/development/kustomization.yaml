@@ -18,3 +18,21 @@ resources:
   - ../../base
 components:
   - ../../../../../components/development
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: transactionhistory
+      spec:
+        template:
+          spec:
+            containers:
+              - name: transactionhistory
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 512Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
