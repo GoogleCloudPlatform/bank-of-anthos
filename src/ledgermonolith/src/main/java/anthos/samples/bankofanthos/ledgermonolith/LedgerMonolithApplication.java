@@ -1,5 +1,5 @@
 /*
- * Copyright 2020, Google LLC.
+ * Copyright 2020 Google LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,12 +16,16 @@
 
 package anthos.samples.bankofanthos.ledgermonolith;
 
+import com.google.cloud.MetadataConfig;
+import com.google.cloud.spring.autoconfigure.core.GcpProperties;
+import com.google.cloud.spring.core.GcpProjectIdProvider;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.actuate.autoconfigure.tracing.zipkin.ZipkinAutoConfiguration;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestTemplate;
 
@@ -30,6 +34,7 @@ import org.springframework.web.client.RestTemplate;
  *
  */
 @SpringBootApplication(exclude = ZipkinAutoConfiguration.class)
+@EnableConfigurationProperties(GcpProperties.class)
 public class LedgerMonolithApplication {
 
     private static final Logger LOGGER =
@@ -64,6 +69,38 @@ public class LedgerMonolithApplication {
     @Bean
     public RestTemplate restTemplate() {
         return new RestTemplate();
+    }
+
+    /**
+     * Provides the GCP project ID for Spring Cloud GCP (e.g. Cloud Trace).
+     * Respects an explicit {@code spring.cloud.gcp.project-id} property first,
+     * then {@code GOOGLE_CLOUD_PROJECT}, and falls back to the GCE metadata
+     * server when unset or empty.
+     *
+     * @param gcpProperties Spring Cloud GCP properties
+     * @return the {@link GcpProjectIdProvider}
+     */
+    @Bean
+    public static GcpProjectIdProvider gcpProjectIdProvider(
+            GcpProperties gcpProperties) {
+        return () -> resolveGcpProjectId(
+                gcpProperties.getProjectId(),
+                System.getenv("GOOGLE_CLOUD_PROJECT"),
+                MetadataConfig.getProjectId());
+    }
+
+    static String resolveGcpProjectId(String configuredProjectId,
+            String envProjectId, String metadataProjectId) {
+        if (configuredProjectId != null && !configuredProjectId.isEmpty()) {
+            return configuredProjectId;
+        }
+        if (envProjectId != null && !envProjectId.isEmpty()) {
+            return envProjectId;
+        }
+        if (metadataProjectId != null) {
+            return metadataProjectId;
+        }
+        return "";
     }
 
 }

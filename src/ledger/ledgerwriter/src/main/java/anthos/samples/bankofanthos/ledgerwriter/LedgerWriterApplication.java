@@ -1,5 +1,5 @@
 /*
- * Copyright 2020, Google LLC.
+ * Copyright 2020 Google LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,25 +14,11 @@
  * limitations under the License.
  */
 
-/*
- * Copyright 2025 Google LLC
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package anthos.samples.bankofanthos.ledgerwriter;
 
 import com.google.cloud.MetadataConfig;
+import com.google.cloud.spring.autoconfigure.core.GcpProperties;
+import com.google.cloud.spring.core.GcpProjectIdProvider;
 import io.micrometer.stackdriver.StackdriverConfig;
 import io.micrometer.stackdriver.StackdriverMeterRegistry;
 import java.util.HashMap;
@@ -44,6 +30,7 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.actuate.autoconfigure.tracing.zipkin.ZipkinAutoConfiguration;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestTemplate;
 
@@ -53,6 +40,7 @@ import org.springframework.web.client.RestTemplate;
  * Microservice to accept new transactions for the bank ledger.
  */
 @SpringBootApplication(exclude = ZipkinAutoConfiguration.class)
+@EnableConfigurationProperties(GcpProperties.class)
 public class LedgerWriterApplication {
 
     private static final Logger LOGGER = LogManager.getLogger(LedgerWriterApplication.class);
@@ -148,6 +136,32 @@ public class LedgerWriterApplication {
                 return map;
             }
         }).build();
+    }
+
+    /**
+     * Provides the GCP project ID for Spring Cloud GCP (e.g. Cloud Trace).
+     * Respects an explicit {@code spring.cloud.gcp.project-id} property first,
+     * then {@code GOOGLE_CLOUD_PROJECT}, and falls back to the GCE metadata
+     * server when unset or empty.
+     *
+     * @param gcpProperties Spring Cloud GCP properties
+     * @return the {@link GcpProjectIdProvider}
+     */
+    @Bean
+    public static GcpProjectIdProvider gcpProjectIdProvider(
+            GcpProperties gcpProperties) {
+        return () -> resolveGcpProjectId(
+                gcpProperties.getProjectId(),
+                System.getenv("GOOGLE_CLOUD_PROJECT"),
+                MetadataConfig.getProjectId());
+    }
+
+    static String resolveGcpProjectId(String configuredProjectId,
+            String envProjectId, String metadataProjectId) {
+        if (configuredProjectId != null && !configuredProjectId.isEmpty()) {
+            return configuredProjectId;
+        }
+        return resolveProjectId(envProjectId, metadataProjectId);
     }
 
     /**
