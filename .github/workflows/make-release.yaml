@@ -44,8 +44,10 @@ jobs:
           token: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
 
       - name: Validate Version Format
+        env:
+          NEW_VERSION: ${{ inputs.version }}
         run: |
-          if [[ ! "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "${NEW_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Version must match format vX.Y.Z (e.g., v1.2.3)"
             exit 1
           fi
@@ -77,19 +79,23 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Configure Docker authentication
+        env:
+          REPO_PREFIX: ${{ inputs.repo_prefix }}
         run: |
-          REGISTRY=$(echo "${{ inputs.repo_prefix }}" | cut -d'/' -f1)
+          REGISTRY=$(echo "${REPO_PREFIX}" | cut -d'/' -f1)
           gcloud auth configure-docker "$REGISTRY"
 
       - name: Run Release Script
         env:
           NEW_VERSION: ${{ inputs.version }}
           REPO_PREFIX: ${{ inputs.repo_prefix }}
+          GIT_AUTHOR_NAME: ${{ github.actor }}
+          GIT_AUTHOR_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: |
-          # Configure Git user identity for committing release changes
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          
+          # Attribute release commits to the triggering maintainer so cla/google passes
+          git config --global user.name "${GIT_AUTHOR_NAME}"
+          git config --global user.email "${GIT_AUTHOR_EMAIL}"
+
           bash ./docs/releasing/make-release.sh
 
       - name: Create Pull Request

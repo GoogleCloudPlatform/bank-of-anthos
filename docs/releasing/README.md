@@ -48,7 +48,7 @@ You can run this process either automatically via GitHub Actions (recommended) o
 
 ### Option A: Trigger via GitHub Actions (Recommended)
 
-A manually triggered GitHub Actions workflow automates building the release, tagging the repo, pushing the release branch/tag, and opening the release Pull Request.
+A manually triggered GitHub Actions workflow automates building the release, pushing the release branch, and opening the release Pull Request (the release tag is created on `main` automatically after the PR is merged).
 
 1. Go to your repository on GitHub.
 2. Navigate to the **Actions** tab.
@@ -72,17 +72,16 @@ This script does the following:
 2. Build, tag, and pushes release images in Artifact Registry using `skaffold build`.
 3. Renders new k8s manifests using `skaffold render`.
 4. Update version environment variables in k8s and TF manifests.
-5. Creates a new git release branch and tag.
-6. Pushes the git release branch and tag upstream.
+5. Creates a new git release branch.
+6. Pushes the git release branch upstream.
 
 ### Troubleshooting script failures
 
 In the event of any of the steps above failing you might have to revert the repository to its original state. Follow the steps below as required:
 ```sh
-# delete the newly created release branch & tag before re-running the script
+# delete the newly created release branch before re-running the script
 git checkout main
 git branch -D release/$NEW_VERSION
-git tag -d $NEW_VERSION
 ```
 
 ## Create the PR
@@ -95,7 +94,7 @@ This process is going to trigger multiple CI checks as well as stage the release
 
 ## Add notes to the release
 
-Once the PR has been fully merged, you are ready to create a new release for the newly created [tag](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags).
+Once the PR has been fully merged, the `Tag Release on Merge` workflow automatically tags the merged commit on `main` with `vX.Y.Z`. You are then ready to create a new release for that [tag](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags) (or create the tag targeting `main` directly from the GitHub Releases UI if the workflow has not finished):
 - Click the breadcrumbs on the row of the latest tag that was created in the [tags](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags) page
 - Select the `Create release` option
 
