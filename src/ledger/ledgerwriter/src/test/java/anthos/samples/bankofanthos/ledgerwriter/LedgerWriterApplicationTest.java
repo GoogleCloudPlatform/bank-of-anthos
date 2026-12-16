@@ -17,11 +17,13 @@
 package anthos.samples.bankofanthos.ledgerwriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.google.cloud.spring.autoconfigure.core.GcpProperties;
 import java.io.IOException;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -40,18 +42,23 @@ import org.springframework.core.io.support.ResourcePropertySource;
 class LedgerWriterApplicationTest {
 
     @Test
-    @DisplayName("When GOOGLE_CLOUD_PROJECT is set, use it over metadata")
+    @DisplayName("When GOOGLE_CLOUD_PROJECT is set, use it without querying metadata")
     void resolveProjectIdPrefersEnvVar() {
+        AtomicBoolean metadataQueried = new AtomicBoolean(false);
         String result = LedgerWriterApplication.resolveProjectId(
-                "project-b", "project-a");
+                "project-b", () -> {
+                    metadataQueried.set(true);
+                    return "project-a";
+                });
         assertEquals("project-b", result);
+        assertFalse(metadataQueried.get());
     }
 
     @Test
     @DisplayName("When GOOGLE_CLOUD_PROJECT is null, fall back to metadata")
     void resolveProjectIdFallsBackToMetadata() {
         String result = LedgerWriterApplication.resolveProjectId(
-                null, "project-a");
+                null, () -> "project-a");
         assertEquals("project-a", result);
     }
 
@@ -59,23 +66,24 @@ class LedgerWriterApplicationTest {
     @DisplayName("When GOOGLE_CLOUD_PROJECT is empty, fall back to metadata")
     void resolveProjectIdFallsBackToMetadataWhenEmpty() {
         String result = LedgerWriterApplication.resolveProjectId(
-                "", "project-a");
+                "", () -> "project-a");
         assertEquals("project-a", result);
     }
 
     @Test
     @DisplayName("When both are null, return empty string")
     void resolveProjectIdReturnsEmptyWhenBothNull() {
-        String result = LedgerWriterApplication.resolveProjectId(
-                null, null);
-        assertEquals("", result);
+        assertEquals("", LedgerWriterApplication.resolveProjectId(
+                null, () -> null));
+        assertEquals("", LedgerWriterApplication.resolveProjectId(
+                null, null));
     }
 
     @Test
     @DisplayName("When env var is set and metadata is null, use env var")
     void resolveProjectIdUsesEnvVarWhenMetadataNull() {
         String result = LedgerWriterApplication.resolveProjectId(
-                "project-b", null);
+                "project-b", () -> null);
         assertEquals("project-b", result);
     }
 
@@ -94,32 +102,6 @@ class LedgerWriterApplicationTest {
                 Map.of("PORT", "8080", "ENABLE_TRACING", "false",
                         "spring.cloud.gcp.project-id", "project-c"));
         assertEquals("project-c", gcpProperties.getProjectId());
-    }
-
-    @Test
-    @DisplayName("Explicit spring.cloud.gcp.project-id takes precedence over env var and metadata")
-    void resolveGcpProjectIdPrefersConfiguredProperty() {
-        String result = LedgerWriterApplication.resolveGcpProjectId(
-                "project-c", "project-b", "project-a");
-        assertEquals("project-c", result);
-    }
-
-    @Test
-    @DisplayName("When spring.cloud.gcp.project-id is null or empty, fall back to env var")
-    void resolveGcpProjectIdUsesEnvVarWhenPropertyUnset() {
-        assertEquals("project-b", LedgerWriterApplication.resolveGcpProjectId(
-                null, "project-b", "project-a"));
-        assertEquals("project-b", LedgerWriterApplication.resolveGcpProjectId(
-                "", "project-b", "project-a"));
-    }
-
-    @Test
-    @DisplayName("When property and env var are unset or empty, fall back to metadata")
-    void resolveGcpProjectIdFallsBackToMetadata() {
-        assertEquals("project-a", LedgerWriterApplication.resolveGcpProjectId(
-                null, null, "project-a"));
-        assertEquals("project-a", LedgerWriterApplication.resolveGcpProjectId(
-                "", "", "project-a"));
     }
 
     private static GcpProperties bindGcpProperties(Map<String, Object> envOverrides)

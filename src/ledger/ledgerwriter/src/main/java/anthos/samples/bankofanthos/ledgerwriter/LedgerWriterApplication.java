@@ -17,12 +17,11 @@
 package anthos.samples.bankofanthos.ledgerwriter;
 
 import com.google.cloud.MetadataConfig;
-import com.google.cloud.spring.autoconfigure.core.GcpProperties;
-import com.google.cloud.spring.core.GcpProjectIdProvider;
 import io.micrometer.stackdriver.StackdriverConfig;
 import io.micrometer.stackdriver.StackdriverMeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.annotation.PreDestroy;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -30,7 +29,6 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.actuate.autoconfigure.tracing.zipkin.ZipkinAutoConfiguration;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestTemplate;
 
@@ -40,7 +38,6 @@ import org.springframework.web.client.RestTemplate;
  * Microservice to accept new transactions for the bank ledger.
  */
 @SpringBootApplication(exclude = ZipkinAutoConfiguration.class)
-@EnableConfigurationProperties(GcpProperties.class)
 public class LedgerWriterApplication {
 
     private static final Logger LOGGER = LogManager.getLogger(LedgerWriterApplication.class);
@@ -109,7 +106,7 @@ public class LedgerWriterApplication {
             public String projectId() {
                 return resolveProjectId(
                         System.getenv("GOOGLE_CLOUD_PROJECT"),
-                        MetadataConfig.getProjectId());
+                        MetadataConfig::getProjectId);
             }
 
             @Override
@@ -139,45 +136,24 @@ public class LedgerWriterApplication {
     }
 
     /**
-     * Provides the GCP project ID for Spring Cloud GCP (e.g. Cloud Trace).
-     * Respects an explicit {@code spring.cloud.gcp.project-id} property first,
-     * then {@code GOOGLE_CLOUD_PROJECT}, and falls back to the GCE metadata
-     * server when unset or empty.
-     *
-     * @param gcpProperties Spring Cloud GCP properties
-     * @return the {@link GcpProjectIdProvider}
-     */
-    @Bean
-    public static GcpProjectIdProvider gcpProjectIdProvider(
-            GcpProperties gcpProperties) {
-        return () -> resolveGcpProjectId(
-                gcpProperties.getProjectId(),
-                System.getenv("GOOGLE_CLOUD_PROJECT"),
-                MetadataConfig.getProjectId());
-    }
-
-    static String resolveGcpProjectId(String configuredProjectId,
-            String envProjectId, String metadataProjectId) {
-        if (configuredProjectId != null && !configuredProjectId.isEmpty()) {
-            return configuredProjectId;
-        }
-        return resolveProjectId(envProjectId, metadataProjectId);
-    }
-
-    /**
      * Resolves the GCP project ID for metrics export.
      * Prefers the GOOGLE_CLOUD_PROJECT env var over the GCE metadata server
      * to support cross-project Workload Identity setups (issue #2309).
+     * Evaluates {@code metadataProjectIdSupplier} lazily so the metadata server
+     * is not queried when GOOGLE_CLOUD_PROJECT is already set.
      *
-     * @param envProjectId      value of GOOGLE_CLOUD_PROJECT env var (may be null)
-     * @param metadataProjectId value from GCE metadata server (may be null)
+     * @param envProjectId              value of GOOGLE_CLOUD_PROJECT env var (may be null)
+     * @param metadataProjectIdSupplier lazy supplier for GCE metadata server project ID
      * @return resolved project ID, or empty string if both are null
      */
     static String resolveProjectId(String envProjectId,
-            String metadataProjectId) {
+            Supplier<String> metadataProjectIdSupplier) {
         if (envProjectId != null && !envProjectId.isEmpty()) {
             return envProjectId;
         }
+        String metadataProjectId = metadataProjectIdSupplier != null
+                ? metadataProjectIdSupplier.get()
+                : null;
         if (metadataProjectId != null) {
             return metadataProjectId;
         }
