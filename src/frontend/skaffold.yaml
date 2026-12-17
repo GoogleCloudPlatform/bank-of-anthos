@@ -24,7 +24,6 @@ build:
   local:
     useDockerCLI: true
     useBuildkit: true
-    tryImportMissing: true
   artifacts:
   - image: frontend
     context: .

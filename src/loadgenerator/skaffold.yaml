@@ -22,7 +22,6 @@ profiles:
     local:
       useDockerCLI: true
       useBuildkit: true
-      tryImportMissing: true
     artifacts:
     - image: loadgenerator
       context: .

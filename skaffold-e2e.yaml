@@ -19,7 +19,6 @@ build:
   local:
     useDockerCLI: true
     useBuildkit: true
-    tryImportMissing: true
   artifacts:
     - image: e2e-tests
       context: .github/workflows/ui-tests
