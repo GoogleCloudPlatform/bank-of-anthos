@@ -642,7 +642,6 @@ steps:
       CYPRESS_baseUrl=http://${FRONTEND_IP}
       ROLLOUT=${ROLLOUT}
       ARTIFACTS_BUCKET_NAME=${CACHE_URI%/*}
-      E2E_PARALLEL=true
       EOT
       cat /ci-cache/e2e.env
       skaffold verify --build-artifacts=/ci-cache/artifacts.json --profile=development -m frontend --env-file=/ci-cache/e2e.env

@@ -30,8 +30,6 @@ build:
     docker:
       buildArgs:
         BUILDKIT_INLINE_CACHE: "1"
-      cacheFrom:
-        - frontend
   tagPolicy:
     sha256: {}
 test:

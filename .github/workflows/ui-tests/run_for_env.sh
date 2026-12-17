@@ -31,38 +31,9 @@ if [[ -z "${CYPRESS_baseUrl}" ]]; then
     fi
 fi
 
-# run tests (optionally split into 2 non-conflicting parallel groups on multi-core CI runners)
+# run tests
 EXIT_CODE=0
-if [[ "${E2E_PARALLEL:-false}" == "true" ]]; then
-    mkdir -p /tmp/cypress-worker-1 /tmp/cypress-worker-2
-    XDG_CONFIG_HOME=/tmp/cypress-worker-1 CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 \
-        cypress run --reporter json-stream --browser chrome --headless \
-        --spec "cypress/integration/deposit_spec.js,cypress/integration/transfer_spec.js" \
-        > /tmp/cypress-worker-1.log 2>&1 &
-    PID1=$!
-
-    XDG_CONFIG_HOME=/tmp/cypress-worker-2 CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 \
-        cypress run --reporter json-stream --browser chrome --headless \
-        --spec "cypress/integration/create_spec.js,cypress/integration/login_spec.js,cypress/integration/home_page_spec.js" \
-        > /tmp/cypress-worker-2.log 2>&1 &
-    PID2=$!
-
-    RC1=0
-    RC2=0
-    wait $PID1 || RC1=$?
-    wait $PID2 || RC2=$?
-
-    echo "=== Cypress worker 1 (deposit, transfer) exit=${RC1} ==="
-    cat /tmp/cypress-worker-1.log
-    echo "=== Cypress worker 2 (create, login, home_page) exit=${RC2} ==="
-    cat /tmp/cypress-worker-2.log
-
-    if [[ $RC1 -ne 0 || $RC2 -ne 0 ]]; then
-        EXIT_CODE=1
-    fi
-else
-    CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 cypress run --reporter json-stream --browser chrome --headless || EXIT_CODE=$?
-fi
+CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 cypress run --reporter json-stream --browser chrome --headless || EXIT_CODE=$?
 
 # if failed, copy screenshots to bucket and exit with status code 1
 if [[ "$EXIT_CODE" -ne 0 ]]; then

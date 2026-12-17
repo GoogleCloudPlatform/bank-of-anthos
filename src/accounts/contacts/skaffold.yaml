@@ -33,8 +33,6 @@ build:
     docker:
       buildArgs:
         BUILDKIT_INLINE_CACHE: "1"
-      cacheFrom:
-        - contacts
   tagPolicy:
     sha256: {}
 deploy:

@@ -28,8 +28,6 @@ profiles:
       docker:
         buildArgs:
           BUILDKIT_INLINE_CACHE: "1"
-        cacheFrom:
-          - loadgenerator
     tagPolicy:
       sha256: {}
   manifests:
