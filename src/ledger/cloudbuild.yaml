@@ -30,11 +30,10 @@ steps:
     args: ['storage', 'cp', '/workspace/$_CACHE',  $_CACHE_URI]
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: run-tests
-    script: MAVEN_USER_HOME=$MAVEN_USER_HOME skaffold test --build-artifacts=/workspace/artifacts.json --module=$SERVICE --assume-yes
+    script: skaffold test --build-artifacts=/workspace/artifacts.json --module=$SERVICE --assume-yes
     env:
       - "TEAM=$_TEAM"
       - "SERVICE=$_SERVICE"
-      - "MAVEN_USER_HOME=/workspace/.m2"
     timeout: 1200s
   - name: gcr.io/cloud-builders/gcloud
     id: trigger-release
@@ -51,5 +50,9 @@ steps:
 options:
   logging: CLOUD_LOGGING_ONLY
   env:
-  - "TEAM=$_TEAM"
-  - "SERVICE=$_SERVICE"
+    - "TEAM=$_TEAM"
+    - "SERVICE=$_SERVICE"
+    - "MAVEN_USER_HOME=/workspace/.m2"
+    - "MAVEN_OPTS=-Dmaven.repo.local=/workspace/.m2/repository"
+    - "DOCKER_BUILDKIT=1"
+    - "SKAFFOLD_UPDATE_CHECK=false"

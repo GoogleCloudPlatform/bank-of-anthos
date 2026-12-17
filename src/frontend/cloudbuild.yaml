@@ -28,13 +28,15 @@ steps:
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0 # python set up should be baked into a custom builder image to speed up build times
     script: |
       #!/bin/bash
-      apt-get update && apt-get -y install curl
+      set -euo pipefail
+      command -v curl >/dev/null || (apt-get update && apt-get -y install curl)
       curl -LsSf https://astral.sh/uv/install.sh | sh
       mv $HOME/.local/bin/uv* /usr/local/bin/
       cd /workspace/src/$TEAM
       skaffold test --build-artifacts=/workspace/artifacts.json --assume-yes
     env:
       - 'TEAM=$_TEAM'
+      - 'UV_LINK_MODE=copy'
   - name: gcr.io/cloud-builders/gcloud
     args: 
       - "deploy"
@@ -48,3 +50,6 @@ steps:
       - "--gcs-source-staging-dir=$_SOURCE_STAGING_BUCKET/$SHORT_SHA"
 options:
   logging: CLOUD_LOGGING_ONLY
+  env:
+    - 'DOCKER_BUILDKIT=1'
+    - 'SKAFFOLD_UPDATE_CHECK=false'

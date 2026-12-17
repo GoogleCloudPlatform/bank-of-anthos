@@ -24,9 +24,18 @@ requires:
   - accounts-db
   path: ../accounts-db/skaffold.yaml
 build:
+  local:
+    useDockerCLI: true
+    useBuildkit: true
+    tryImportMissing: true
   artifacts:
   - image: contacts
     context: .
+    docker:
+      buildArgs:
+        BUILDKIT_INLINE_CACHE: "1"
+      cacheFrom:
+        - contacts
   tagPolicy:
     sha256: {}
 deploy:
@@ -44,22 +53,11 @@ test:
             - "../../../.pylintrc"
             - "pyproject.toml"
             - "uv.lock"
-  - image: contacts # unit tests
+  - image: contacts # unit tests and code coverage
     context: .
     custom:
       - command: |
-          uv run pytest -v -p no:warnings
-        timeoutSeconds: 1200
-        dependencies: 
-          paths:
-            - "**/*.py"
-            - "pyproject.toml"
-            - "uv.lock"
-  - image: contacts # code coverage
-    context: .
-    custom:
-      - command: |
-          uv run pytest --cov=./ tests/
+          uv run pytest -v -p no:warnings --cov=./ tests/
         timeoutSeconds: 1200
         dependencies: 
           paths:

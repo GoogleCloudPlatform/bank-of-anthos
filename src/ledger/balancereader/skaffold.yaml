@@ -30,24 +30,16 @@ build:
     jib:
       project: src/ledger/balancereader
       type: maven
+      args:
+        - "-DskipTests"
   tagPolicy:
     sha256: {}
 test:
-  - image: balancereader # code style
-    context: .
-    custom:
-      - command: ../../../mvnw checkstyle:check
-        timeoutSeconds: 1200
-  - image: balancereader # unit tests
-    context: .
-    custom:
-      - command: ../../../mvnw test
-        timeoutSeconds: 1200
-  - image: balancereader # code coverage
+  - image: balancereader # code style, unit tests, and code coverage
     context: .
     custom:
       - command: |
-          ../../../mvnw jacoco:report
+          ../../../mvnw --batch-mode --no-transfer-progress checkstyle:check test jacoco:report
           awk -F, \
             '{ instructions += $4 + $5; covered += $5 } END \
             { print covered, "/", instructions, " instructions covered"; \

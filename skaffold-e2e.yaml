@@ -16,9 +16,18 @@ kind: Config
 metadata:
   name: e2e-tests
 build:
+  local:
+    useDockerCLI: true
+    useBuildkit: true
+    tryImportMissing: true
   artifacts:
     - image: e2e-tests
       context: .github/workflows/ui-tests
+      docker:
+        buildArgs:
+          BUILDKIT_INLINE_CACHE: "1"
+        cacheFrom:
+          - e2e-tests
 verify:
   - name: e2e-test
     container: 

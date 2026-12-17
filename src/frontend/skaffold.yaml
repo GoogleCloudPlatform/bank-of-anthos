@@ -21,9 +21,18 @@ requires:
   - e2e-tests
   path: ../../skaffold-e2e.yaml
 build:
+  local:
+    useDockerCLI: true
+    useBuildkit: true
+    tryImportMissing: true
   artifacts:
   - image: frontend
     context: .
+    docker:
+      buildArgs:
+        BUILDKIT_INLINE_CACHE: "1"
+      cacheFrom:
+        - frontend
   tagPolicy:
     sha256: {}
 test:
