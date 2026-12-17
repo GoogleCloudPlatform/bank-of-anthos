@@ -41,6 +41,7 @@ steps:
       - 'TEAM=$_TEAM'
       - 'SERVICE=$_SERVICE'
       - 'UV_LINK_MODE=copy'
+      - 'UV_PROJECT_ENVIRONMENT=/tmp/uv-venv'
   - name: gcr.io/cloud-builders/gcloud
     id: trigger-release
     args: 

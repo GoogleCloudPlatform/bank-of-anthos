@@ -180,6 +180,14 @@ steps:
             src/loadgenerator/*)
               RUN_E2E=1
               ;;
+            src/ledgermonolith/*|src/*/cloudbuild.yaml)
+              # Not deployed in development E2E
+              continue
+              ;;
+            src/*)
+              # Defensive catch-all for any future service added under src/
+              RUN_E2E=1
+              ;;
           esac
         done <<< "${CHANGED_FILES}"
       fi

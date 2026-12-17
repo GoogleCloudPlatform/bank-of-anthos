@@ -37,6 +37,7 @@ steps:
     env:
       - 'TEAM=$_TEAM'
       - 'UV_LINK_MODE=copy'
+      - 'UV_PROJECT_ENVIRONMENT=/tmp/uv-venv'
   - name: gcr.io/cloud-builders/gcloud
     args: 
       - "deploy"

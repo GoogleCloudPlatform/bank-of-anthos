@@ -18,6 +18,9 @@ steps:
     args: ['storage', 'cp', $_CACHE_URI, '/workspace/cache'] # always write skaffold cache to filename cache in workspace
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: build-and-push-images
+    volumes:
+      - name: m2-cache
+        path: /m2-cache
     args:
       - "skaffold"
       - "build"
@@ -30,6 +33,9 @@ steps:
     args: ['storage', 'cp', '/workspace/$_CACHE',  $_CACHE_URI]
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: run-tests
+    volumes:
+      - name: m2-cache
+        path: /m2-cache
     script: skaffold test --build-artifacts=/workspace/artifacts.json --module=$SERVICE --assume-yes
     env:
       - "TEAM=$_TEAM"
@@ -52,7 +58,7 @@ options:
   env:
     - "TEAM=$_TEAM"
     - "SERVICE=$_SERVICE"
-    - "MAVEN_USER_HOME=/workspace/.m2"
-    - "MAVEN_OPTS=-Dmaven.repo.local=/workspace/.m2/repository"
+    - "MAVEN_USER_HOME=/m2-cache"
+    - "MAVEN_OPTS=-Dmaven.repo.local=/m2-cache/repository -Duser.home=/m2-cache"
     - "DOCKER_BUILDKIT=1"
     - "SKAFFOLD_UPDATE_CHECK=false"

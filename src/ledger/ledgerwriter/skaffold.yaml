@@ -39,7 +39,7 @@ test:
     context: .
     custom:
       - command: |
-          ../../../mvnw --batch-mode --no-transfer-progress checkstyle:check test jacoco:report
+          ../../../mvnw --batch-mode --no-transfer-progress checkstyle:check test jacoco:report && \
           awk -F, \
             '{ instructions += $4 + $5; covered += $5 } END \
             { print covered, "/", instructions, " instructions covered"; \
