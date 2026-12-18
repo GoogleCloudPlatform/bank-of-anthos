@@ -59,6 +59,6 @@ options:
     - "TEAM=$_TEAM"
     - "SERVICE=$_SERVICE"
     - "MAVEN_USER_HOME=/m2-cache"
-    - "MAVEN_OPTS=-Dmaven.repo.local=/m2-cache/repository -Duser.home=/m2-cache"
+    - "MAVEN_OPTS=-Dmaven.repo.local=/m2-cache/repository -Duser.home=/m2-cache -Daether.syncContext.named.factory=file-lock"
     - "DOCKER_BUILDKIT=1"
     - "SKAFFOLD_UPDATE_CHECK=false"

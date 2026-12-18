@@ -105,7 +105,7 @@ steps:
               RUN_PY_CONTACTS=1
               RUN_PY_USERSERVICE=1
               ;;
-            src/frontend/pyproject.toml|src/frontend/uv.lock)
+            src/frontend/pyproject.toml|src/frontend/uv.lock|src/frontend/.python-version)
               RUN_E2E=1
               RUN_PY_FRONTEND=1
               UPDATE_UV_CACHE=1
@@ -117,7 +117,7 @@ steps:
             src/frontend/*)
               RUN_E2E=1
               ;;
-            src/accounts/contacts/pyproject.toml|src/accounts/contacts/uv.lock)
+            src/accounts/contacts/pyproject.toml|src/accounts/contacts/uv.lock|src/accounts/contacts/.python-version)
               RUN_E2E=1
               RUN_PY_CONTACTS=1
               UPDATE_UV_CACHE=1
@@ -129,7 +129,7 @@ steps:
             src/accounts/contacts/*)
               RUN_E2E=1
               ;;
-            src/accounts/userservice/pyproject.toml|src/accounts/userservice/uv.lock)
+            src/accounts/userservice/pyproject.toml|src/accounts/userservice/uv.lock|src/accounts/userservice/.python-version)
               RUN_E2E=1
               RUN_PY_USERSERVICE=1
               UPDATE_UV_CACHE=1
@@ -196,6 +196,16 @@ steps:
       RUN_ANY_JAVA=$((RUN_JAVA_BALANCEREADER || RUN_JAVA_LEDGERWRITER || RUN_JAVA_TRANSACTIONHISTORY))
       RUN_ANY_TESTS=$((RUN_ANY_PY || RUN_ANY_JAVA))
 
+      M2_HASH=$(cat pom.xml .mvn/wrapper/maven-wrapper.properties src/ledger/balancereader/pom.xml src/ledger/ledgerwriter/pom.xml src/ledger/transactionhistory/pom.xml | sha256sum | awk '{print substr($1,1,16)}')
+      UV_HASH=$(
+        for f in \
+          src/frontend/pyproject.toml src/frontend/uv.lock src/frontend/.python-version \
+          src/accounts/contacts/pyproject.toml src/accounts/contacts/uv.lock src/accounts/contacts/.python-version \
+          src/accounts/userservice/pyproject.toml src/accounts/userservice/uv.lock src/accounts/userservice/.python-version; do
+          [[ -f "${f}" ]] && cat "${f}"
+        done | sha256sum | awk '{print substr($1,1,16)}'
+      )
+
       cat <<EOF > /ci-cache/changes.env
       RUN_E2E=${RUN_E2E}
       RUN_PY_FRONTEND=${RUN_PY_FRONTEND}
@@ -209,6 +219,8 @@ steps:
       RUN_ANY_TESTS=${RUN_ANY_TESTS}
       UPDATE_M2_CACHE=${UPDATE_M2_CACHE}
       UPDATE_UV_CACHE=${UPDATE_UV_CACHE}
+      M2_HASH=${M2_HASH}
+      UV_HASH=${UV_HASH}
       EOF
       echo "CI execution plan:"
       cat /ci-cache/changes.env
@@ -230,20 +242,34 @@ steps:
       set -euo pipefail
 
       ADDLICENSE_VERSION="v1.2.0"
+      ADDLICENSE_TAR_SHA256="6924296771234b1ba6c969e109b4459cff75e15b259676b61df874a92734b242"
+      ADDLICENSE_BIN_SHA256="dc308b5a737ba9aeee367b4d0263ef2673a87e4e520d27e2296cfd10f22d67ec"
       CACHE_BUCKET="${CACHE_URI%/*}"
       ADDLICENSE_GCS="${CACHE_BUCKET}/tools/addlicense-${ADDLICENSE_VERSION}"
       ADDLICENSE_BIN="/ci-cache/addlicense"
 
+      NEED_DOWNLOAD=1
       if gcloud storage cp "${ADDLICENSE_GCS}" "${ADDLICENSE_BIN}" 2>/dev/null; then
-        chmod +x "${ADDLICENSE_BIN}"
-      else
-        echo "Downloading addlicense ${ADDLICENSE_VERSION} release binary..."
+        if echo "${ADDLICENSE_BIN_SHA256}  ${ADDLICENSE_BIN}" | sha256sum -c - >/dev/null 2>&1; then
+          NEED_DOWNLOAD=0
+        else
+          echo "WARNING: cached addlicense binary failed SHA-256 verification; re-downloading from upstream."
+          rm -f "${ADDLICENSE_BIN}"
+        fi
+      fi
+
+      if [[ "${NEED_DOWNLOAD}" -eq 1 ]]; then
+        echo "Downloading and verifying addlicense ${ADDLICENSE_VERSION} release binary..."
         curl -fsSL "https://github.com/google/addlicense/releases/download/${ADDLICENSE_VERSION}/addlicense_${ADDLICENSE_VERSION}_Linux_x86_64.tar.gz" \
-          | tar -xz -C /ci-cache addlicense
-        chmod +x "${ADDLICENSE_BIN}"
+          -o /tmp/addlicense.tar.gz
+        echo "${ADDLICENSE_TAR_SHA256}  /tmp/addlicense.tar.gz" | sha256sum -c -
+        tar -xzf /tmp/addlicense.tar.gz -C /ci-cache addlicense
+        rm -f /tmp/addlicense.tar.gz
+        echo "${ADDLICENSE_BIN_SHA256}  ${ADDLICENSE_BIN}" | sha256sum -c -
         gcloud storage cp "${ADDLICENSE_BIN}" "${ADDLICENSE_GCS}" || echo "WARNING: failed to cache addlicense binary (non-fatal)"
       fi
 
+      chmod +x "${ADDLICENSE_BIN}"
       "${ADDLICENSE_BIN}" -check -ignore 'src/frontend/templates/shared/**' ./
       echo "All license headers verified."
     timeout: 120s
@@ -265,9 +291,9 @@ steps:
       fi
 
       CACHE_BUCKET="${CACHE_URI%/*}"
-      M2_CACHE_HIT=0
-      UV_CACHE_HIT=0
-
+      UV_VERSION="0.14.0"
+      UV_TAR_SHA256="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+      UV_BIN_SHA256="e930174cfb1365088be3adfe0c11fc34bf7416696210a38d696fc028c9b0d001"
       pids=()
 
       if [[ "${RUN_E2E}" -eq 1 ]]; then
@@ -281,27 +307,62 @@ steps:
 
       if [[ "${RUN_E2E}" -eq 1 || "${RUN_ANY_JAVA}" -eq 1 ]]; then
         (
-          if gcloud storage cp "${CACHE_BUCKET}/m2-cache.tar.gz" /tmp/m2-cache.tar.gz 2>/dev/null; then
+          M2_EXACT=0
+          if gcloud storage cp "${CACHE_BUCKET}/m2/m2-cache-${M2_HASH}.tar.gz" /tmp/m2-cache.tar.gz 2>/dev/null; then
+            M2_EXACT=1
+          elif gcloud storage cp "${CACHE_BUCKET}/m2/m2-cache-default.tar.gz" /tmp/m2-cache.tar.gz 2>/dev/null; then
+            M2_EXACT=0
+          fi
+          if [[ -f /tmp/m2-cache.tar.gz ]]; then
             mkdir -p /ci-cache/.m2
             tar -xzf /tmp/m2-cache.tar.gz -C /ci-cache/.m2
             rm -f /tmp/m2-cache.tar.gz
-            echo "1" > /ci-cache/m2-cache-hit
-          else
-            echo "0" > /ci-cache/m2-cache-hit
           fi
+          echo "${M2_EXACT}" > /ci-cache/m2-cache-exact
         ) &
         pids+=($!)
       fi
 
       if [[ "${RUN_ANY_PY}" -eq 1 ]]; then
         (
-          if gcloud storage cp "${CACHE_BUCKET}/uv-cache.tar.gz" /tmp/uv-cache.tar.gz 2>/dev/null; then
+          mkdir -p /ci-cache/uv-bin
+          UV_BIN="/ci-cache/uv-bin/uv"
+          UV_GCS="${CACHE_BUCKET}/tools/uv-${UV_VERSION}"
+          NEED_UV=1
+          if gcloud storage cp "${UV_GCS}" "${UV_BIN}" 2>/dev/null; then
+            if echo "${UV_BIN_SHA256}  ${UV_BIN}" | sha256sum -c - >/dev/null 2>&1; then
+              NEED_UV=0
+            else
+              echo "WARNING: cached uv binary failed SHA-256 verification; re-downloading from upstream."
+              rm -f "${UV_BIN}"
+            fi
+          fi
+          if [[ "${NEED_UV}" -eq 1 ]]; then
+            echo "Downloading and verifying uv ${UV_VERSION} release binary..."
+            curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+              -o /tmp/uv.tar.gz
+            echo "${UV_TAR_SHA256}  /tmp/uv.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/uv.tar.gz -C /ci-cache/uv-bin --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+            rm -f /tmp/uv.tar.gz
+            echo "${UV_BIN_SHA256}  ${UV_BIN}" | sha256sum -c -
+            gcloud storage cp "${UV_BIN}" "${UV_GCS}" || echo "WARNING: failed to cache uv binary (non-fatal)"
+          fi
+          chmod +x "${UV_BIN}"
+        ) &
+        pids+=($!)
+
+        (
+          UV_EXACT=0
+          if gcloud storage cp "${CACHE_BUCKET}/uv/uv-cache-${UV_HASH}.tar.gz" /tmp/uv-cache.tar.gz 2>/dev/null; then
+            UV_EXACT=1
+          elif gcloud storage cp "${CACHE_BUCKET}/uv/uv-cache-default.tar.gz" /tmp/uv-cache.tar.gz 2>/dev/null; then
+            UV_EXACT=0
+          fi
+          if [[ -f /tmp/uv-cache.tar.gz ]]; then
             tar -xzf /tmp/uv-cache.tar.gz -C /ci-cache
             rm -f /tmp/uv-cache.tar.gz
-            echo "1" > /ci-cache/uv-cache-hit
-          else
-            echo "0" > /ci-cache/uv-cache-hit
           fi
+          echo "${UV_EXACT}" > /ci-cache/uv-cache-exact
         ) &
         pids+=($!)
       fi
@@ -310,9 +371,11 @@ steps:
         wait "${pid}"
       done
 
-      [[ -f /ci-cache/m2-cache-hit ]] && M2_CACHE_HIT=$(cat /ci-cache/m2-cache-hit)
-      [[ -f /ci-cache/uv-cache-hit ]] && UV_CACHE_HIT=$(cat /ci-cache/uv-cache-hit)
-      echo "Cache restore complete: M2_CACHE_HIT=${M2_CACHE_HIT}, UV_CACHE_HIT=${UV_CACHE_HIT}"
+      M2_CACHE_EXACT=0
+      UV_CACHE_EXACT=0
+      [[ -f /ci-cache/m2-cache-exact ]] && M2_CACHE_EXACT=$(cat /ci-cache/m2-cache-exact)
+      [[ -f /ci-cache/uv-cache-exact ]] && UV_CACHE_EXACT=$(cat /ci-cache/uv-cache-exact)
+      echo "Cache restore complete: M2_CACHE_EXACT=${M2_CACHE_EXACT} (${M2_HASH}), UV_CACHE_EXACT=${UV_CACHE_EXACT} (${UV_HASH})"
     timeout: 180s
 
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
@@ -333,11 +396,8 @@ steps:
 
       run_python_tests() {
         set -euo pipefail
-        mkdir -p /ci-cache/uv-bin /ci-cache/uv-cache /ci-cache/uv-python /ci-cache/venvs /ci-cache/pytest /ci-cache/coverage
+        mkdir -p /ci-cache/uv-cache /ci-cache/uv-python /ci-cache/venvs /ci-cache/pytest /ci-cache/coverage
         export PATH="/ci-cache/uv-bin:${PATH}"
-        if [[ ! -x /ci-cache/uv-bin/uv ]]; then
-          curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/ci-cache/uv-bin sh
-        fi
         export PYTHONDONTWRITEBYTECODE=1
 
         py_pids=()
@@ -490,69 +550,6 @@ steps:
       - "BUILD_ID=$BUILD_ID"
     timeout: 900s
 
-  - name: gcr.io/cloud-builders/gcloud
-    id: upload-caches
-    waitFor: ['build-and-push-images']
-    volumes:
-      - name: ci-cache
-        path: /ci-cache
-    script: |
-      #!/bin/bash
-      set -euo pipefail
-      source /ci-cache/changes.env
-
-      if [[ "${RUN_E2E}" -eq 0 && "${RUN_ANY_TESTS}" -eq 0 ]]; then
-        exit 0
-      fi
-
-      CACHE_BUCKET="${CACHE_URI%/*}"
-      M2_CACHE_HIT=0
-      UV_CACHE_HIT=0
-      [[ -f /ci-cache/m2-cache-hit ]] && M2_CACHE_HIT=$(cat /ci-cache/m2-cache-hit)
-      [[ -f /ci-cache/uv-cache-hit ]] && UV_CACHE_HIT=$(cat /ci-cache/uv-cache-hit)
-
-      pids=()
-
-      if [[ "${RUN_E2E}" -eq 1 && -f "/ci-cache/${CACHE}" ]]; then
-        OLD_SHA=""
-        [[ -f /ci-cache/skaffold-cache.sha256 ]] && OLD_SHA=$(cat /ci-cache/skaffold-cache.sha256)
-        NEW_SHA=$(sha256sum "/ci-cache/${CACHE}" | awk '{print $1}')
-        if [[ "${OLD_SHA}" != "${NEW_SHA}" ]]; then
-          (
-            echo "Uploading updated Skaffold cache..."
-            gcloud storage cp "/ci-cache/${CACHE}" "${CACHE_URI}" || echo "WARNING: Skaffold cache upload failed (non-fatal)"
-          ) &
-          pids+=($!)
-        else
-          echo "Skaffold cache unchanged; skipping upload."
-        fi
-      fi
-
-      if [[ ( "${M2_CACHE_HIT}" -eq 0 || "${UPDATE_M2_CACHE}" -eq 1 ) && -d /ci-cache/.m2/repository && -n "$(ls -A /ci-cache/.m2/repository 2>/dev/null)" ]]; then
-        (
-          echo "Archiving and uploading Maven cache..."
-          tar -czf /tmp/m2-cache.tar.gz -C /ci-cache/.m2 .
-          gcloud storage cp /tmp/m2-cache.tar.gz "${CACHE_BUCKET}/m2-cache.tar.gz" || echo "WARNING: Maven cache upload failed (non-fatal)"
-          rm -f /tmp/m2-cache.tar.gz
-        ) &
-        pids+=($!)
-      fi
-
-      if [[ ( "${UV_CACHE_HIT}" -eq 0 || "${UPDATE_UV_CACHE}" -eq 1 ) && -x /ci-cache/uv-bin/uv && -n "$(ls -A /ci-cache/uv-cache 2>/dev/null)" ]]; then
-        (
-          echo "Archiving and uploading uv cache..."
-          tar -czf /tmp/uv-cache.tar.gz -C /ci-cache uv-bin uv-cache uv-python
-          gcloud storage cp /tmp/uv-cache.tar.gz "${CACHE_BUCKET}/uv-cache.tar.gz" || echo "WARNING: uv cache upload failed (non-fatal)"
-          rm -f /tmp/uv-cache.tar.gz
-        ) &
-        pids+=($!)
-      fi
-
-      for pid in "${pids[@]}"; do
-        wait "${pid}"
-      done
-    timeout: 300s
-
   - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
     id: deploy-verify-and-cleanup
     waitFor: ['check-licenses', 'build-and-push-images']
@@ -628,17 +625,19 @@ steps:
       skaffold deploy --namespace="${NAMESPACE}" --build-artifacts=/ci-cache/artifacts.json --assume-yes --profile=development --iterative-status-check=false
 
       FRONTEND_IP=""
-      for i in $(seq 1 60); do
+      FRONTEND_READY=0
+      for i in $(seq 1 90); do
         FRONTEND_IP=$(kubectl get service frontend --namespace "${NAMESPACE}" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
         if [[ -n "${FRONTEND_IP}" ]] && python3 -c "import urllib.request; urllib.request.urlopen('http://${FRONTEND_IP}/ready', timeout=5)" > /dev/null 2>&1; then
           echo "Frontend LoadBalancer is reachable at http://${FRONTEND_IP}"
+          FRONTEND_READY=1
           break
         fi
-        echo "Waiting for frontend LoadBalancer to become reachable (attempt ${i}/60)..."
+        echo "Waiting for frontend LoadBalancer to become reachable (attempt ${i}/90)..."
         sleep 2
       done
-      if [[ -z "${FRONTEND_IP}" ]]; then
-        echo "ERROR: Timed out waiting for frontend LoadBalancer IP."
+      if [[ "${FRONTEND_READY}" -ne 1 ]]; then
+        echo "ERROR: Timed out waiting for frontend LoadBalancer /ready (IP: ${FRONTEND_IP:-none})."
         exit 1
       fi
 
@@ -657,8 +656,74 @@ steps:
       - "PROJECT_ID=$PROJECT_ID"
       - "BUILD_ID=$BUILD_ID"
       - "ROLLOUT=pr$_PR_NUMBER/$SHORT_SHA"
-      - "ARTIFACTS_BUCKET_NAME=$_CACHE_URI"
     timeout: 900s
+
+  - name: gcr.io/cloud-builders/gcloud
+    id: upload-caches
+    waitFor: ['deploy-verify-and-cleanup']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_E2E}" -eq 0 && "${RUN_ANY_TESTS}" -eq 0 ]]; then
+        exit 0
+      fi
+
+      CACHE_BUCKET="${CACHE_URI%/*}"
+      M2_CACHE_EXACT=0
+      UV_CACHE_EXACT=0
+      [[ -f /ci-cache/m2-cache-exact ]] && M2_CACHE_EXACT=$(cat /ci-cache/m2-cache-exact)
+      [[ -f /ci-cache/uv-cache-exact ]] && UV_CACHE_EXACT=$(cat /ci-cache/uv-cache-exact)
+
+      pids=()
+
+      if [[ "${RUN_E2E}" -eq 1 && -f "/ci-cache/${CACHE}" ]]; then
+        OLD_SHA=""
+        [[ -f /ci-cache/skaffold-cache.sha256 ]] && OLD_SHA=$(cat /ci-cache/skaffold-cache.sha256)
+        NEW_SHA=$(sha256sum "/ci-cache/${CACHE}" | awk '{print $1}')
+        if [[ "${OLD_SHA}" != "${NEW_SHA}" ]]; then
+          (
+            echo "Uploading updated Skaffold cache..."
+            gcloud storage cp "/ci-cache/${CACHE}" "${CACHE_URI}" || echo "WARNING: Skaffold cache upload failed (non-fatal)"
+          ) &
+          pids+=($!)
+        else
+          echo "Skaffold cache unchanged; skipping upload."
+        fi
+      fi
+
+      # Never overwrite shared dependency caches from unmerged PRs that modify pom.xml/uv.lock;
+      # only populate content-addressed caches when dependency manifests match the base branch.
+      if [[ "${UPDATE_M2_CACHE}" -eq 0 && "${M2_CACHE_EXACT}" -eq 0 && -d /ci-cache/.m2/repository && -n "$(ls -A /ci-cache/.m2/repository 2>/dev/null)" ]]; then
+        (
+          echo "Archiving and uploading content-addressed Maven cache (${M2_HASH})..."
+          tar -czf /tmp/m2-cache.tar.gz -C /ci-cache/.m2 .
+          gcloud storage cp --if-generation-match=0 /tmp/m2-cache.tar.gz "${CACHE_BUCKET}/m2/m2-cache-${M2_HASH}.tar.gz" || echo "INFO: Maven cache ${M2_HASH} already populated or upload skipped (non-fatal)"
+          gcloud storage cp /tmp/m2-cache.tar.gz "${CACHE_BUCKET}/m2/m2-cache-default.tar.gz" || echo "WARNING: Maven default cache update failed (non-fatal)"
+          rm -f /tmp/m2-cache.tar.gz
+        ) &
+        pids+=($!)
+      fi
+
+      if [[ "${UPDATE_UV_CACHE}" -eq 0 && "${UV_CACHE_EXACT}" -eq 0 && -d /ci-cache/uv-cache && -n "$(ls -A /ci-cache/uv-cache 2>/dev/null)" ]]; then
+        (
+          echo "Archiving and uploading content-addressed uv wheel cache (${UV_HASH})..."
+          tar -czf /tmp/uv-cache.tar.gz -C /ci-cache uv-cache
+          gcloud storage cp --if-generation-match=0 /tmp/uv-cache.tar.gz "${CACHE_BUCKET}/uv/uv-cache-${UV_HASH}.tar.gz" || echo "INFO: uv cache ${UV_HASH} already populated or upload skipped (non-fatal)"
+          gcloud storage cp /tmp/uv-cache.tar.gz "${CACHE_BUCKET}/uv/uv-cache-default.tar.gz" || echo "WARNING: uv default cache update failed (non-fatal)"
+          rm -f /tmp/uv-cache.tar.gz
+        ) &
+        pids+=($!)
+      fi
+
+      for pid in "${pids[@]}"; do
+        wait "${pid}"
+      done
+    timeout: 300s
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -668,7 +733,7 @@ options:
     - "CACHE=$_CACHE"
     - "CONTAINER_REGISTRY=$_CONTAINER_REGISTRY"
     - "MAVEN_USER_HOME=/ci-cache/.m2"
-    - "MAVEN_OPTS=-Dmaven.repo.local=/ci-cache/.m2/repository -Duser.home=/ci-cache"
+    - "MAVEN_OPTS=-Dmaven.repo.local=/ci-cache/.m2/repository -Duser.home=/ci-cache -Daether.syncContext.named.factory=file-lock"
     - "UV_CACHE_DIR=/ci-cache/uv-cache"
     - "UV_PYTHON_INSTALL_DIR=/ci-cache/uv-python"
     - "UV_LINK_MODE=copy"
