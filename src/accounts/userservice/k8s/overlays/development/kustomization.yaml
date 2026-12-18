@@ -36,3 +36,6 @@ patches:
                   limits:
                     cpu: 500m
                     memory: 512Mi
+                readinessProbe:
+                  initialDelaySeconds: 2
+                  periodSeconds: 2

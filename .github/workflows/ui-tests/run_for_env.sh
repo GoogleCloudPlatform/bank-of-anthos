@@ -14,10 +14,9 @@
 
 set -x
 
-gcloud auth list
-
 # if cypress_baseurl is not set
 if [[ -z "${CYPRESS_baseUrl}" ]]; then
+    gcloud auth list
     # Get credentials for current Anthos cluster (staging/production)
     export ANTHOS_MEMBERSHIP_SHORT=$(echo $ANTHOS_MEMBERSHIP | cut -d/ -f6)
     export ARTIFACTS_BUCKET_NAME=gs://delivery-artifacts-$PIPELINE-$PROJECT
@@ -33,12 +32,15 @@ if [[ -z "${CYPRESS_baseUrl}" ]]; then
 fi
 
 # run tests
-CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 cypress run --reporter json-stream --browser chrome --headed
+EXIT_CODE=0
+CYPRESS_baseUrl=$CYPRESS_baseUrl NO_COLOR=1 cypress run --reporter json-stream --browser chrome --headless || EXIT_CODE=$?
 
 # if failed, copy screenshots to bucket and exit with status code 1
-if [[ "$?" -ne 0 ]]; then
-    export COPY_DESTINATION=$ARTIFACTS_BUCKET_NAME/$ROLLOUT/e2e/cypress/
-    echo ERROR: Cypress E2E tests have failed. Screenshots will be uploaded to $COPY_DESTINATION screenshots 
-    gcloud storage cp -r /e2e/cypress/screenshots $COPY_DESTINATION
+if [[ "$EXIT_CODE" -ne 0 ]]; then
+    if [[ -n "${ARTIFACTS_BUCKET_NAME:-}" && -d /e2e/cypress/screenshots ]]; then
+        export COPY_DESTINATION=$ARTIFACTS_BUCKET_NAME/$ROLLOUT/e2e/cypress/
+        echo ERROR: Cypress E2E tests have failed. Screenshots will be uploaded to $COPY_DESTINATION
+        gcloud storage cp -r /e2e/cypress/screenshots $COPY_DESTINATION || true
+    fi
     exit 1
 fi

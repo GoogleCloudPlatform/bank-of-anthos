@@ -76,6 +76,14 @@ module.exports = defineConfig({
     },
     "e2e": {
         supportFile: "cypress/support/index.js",
-        specPattern: "cypress/integration/**/*.js"
+        specPattern: "cypress/integration/**/*.js",
+        setupNodeEvents(on) {
+            on('before:browser:launch', (browser, launchOptions) => {
+                if (browser.family === 'chromium' && browser.name !== 'electron') {
+                    launchOptions.args.push('--disable-dev-shm-usage')
+                }
+                return launchOptions
+            })
+        }
     }
 })

@@ -32,13 +32,16 @@ steps:
     id: run-tests
     script: |
       #!/bin/bash
-      apt-get update && apt-get -y install curl
+      set -euo pipefail
+      command -v curl >/dev/null || (apt-get update && apt-get -y install curl)
       curl -LsSf https://astral.sh/uv/install.sh | sh
       mv $HOME/.local/bin/uv* /usr/local/bin/
       skaffold test --build-artifacts=/workspace/artifacts.json --module=$SERVICE --assume-yes
     env:
       - 'TEAM=$_TEAM'
       - 'SERVICE=$_SERVICE'
+      - 'UV_LINK_MODE=copy'
+      - 'UV_PROJECT_ENVIRONMENT=/tmp/uv-venv'
   - name: gcr.io/cloud-builders/gcloud
     id: trigger-release
     args: 
@@ -53,3 +56,6 @@ steps:
       - "--gcs-source-staging-dir=$_SOURCE_STAGING_BUCKET/$SHORT_SHA"
 options:
   logging: CLOUD_LOGGING_ONLY
+  env:
+    - 'DOCKER_BUILDKIT=1'
+    - 'SKAFFOLD_UPDATE_CHECK=false'
