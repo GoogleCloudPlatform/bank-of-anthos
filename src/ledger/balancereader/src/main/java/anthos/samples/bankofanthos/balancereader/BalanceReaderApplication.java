@@ -1,5 +1,5 @@
 /*
- * Copyright 2020 Google LLC
+ * Copyright 2020, Google LLC.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,16 +39,17 @@ import org.springframework.context.annotation.Bean;
 @SpringBootApplication(exclude = ZipkinAutoConfiguration.class)
 public class BalanceReaderApplication {
 
-    private static final Logger LOGGER = LogManager.getLogger(BalanceReaderApplication.class);
+    private static final Logger LOGGER =
+        LogManager.getLogger(BalanceReaderApplication.class);
 
     private static final String[] EXPECTED_ENV_VARS = {
-            "VERSION",
-            "PORT",
-            "LOCAL_ROUTING_NUM",
-            "PUB_KEY_PATH",
-            "SPRING_DATASOURCE_URL",
-            "SPRING_DATASOURCE_USERNAME",
-            "SPRING_DATASOURCE_PASSWORD"
+        "VERSION",
+        "PORT",
+        "LOCAL_ROUTING_NUM",
+        "PUB_KEY_PATH",
+        "SPRING_DATASOURCE_URL",
+        "SPRING_DATASOURCE_USERNAME",
+        "SPRING_DATASOURCE_PASSWORD"
     };
 
     public static void main(String[] args) {
@@ -57,14 +58,14 @@ public class BalanceReaderApplication {
             String value = System.getenv(v);
             if (value == null) {
                 LOGGER.fatal(String.format(
-                        "%s environment variable not set", v));
+                    "%s environment variable not set", v));
                 System.exit(1);
             }
         }
         SpringApplication.run(BalanceReaderApplication.class, args);
         LOGGER.log(Level.forName("STARTUP", Level.FATAL.intLevel()),
-                String.format("Started BalanceReader service. Log level is: %s",
-                        LOGGER.getLevel().toString()));
+            String.format("Started BalanceReader service. Log level is: %s",
+                LOGGER.getLevel().toString()));
 
     }
 
@@ -86,27 +87,27 @@ public class BalanceReaderApplication {
                 boolean enableMetricsExport = true;
 
                 if (System.getenv("ENABLE_METRICS") != null
-                        && System.getenv("ENABLE_METRICS").equals("false")) {
+                    && System.getenv("ENABLE_METRICS").equals("false")) {
                     enableMetricsExport = false;
                 }
 
                 LOGGER.info(String.format("Enable metrics export: %b",
-                        enableMetricsExport));
+                    enableMetricsExport));
                 return enableMetricsExport;
             }
+
 
             @Override
             public String projectId() {
                 return resolveProjectId(
-                        System.getenv("GOOGLE_CLOUD_PROJECT"),
-                        MetadataConfig::getProjectId);
+                    System.getenv("GOOGLE_CLOUD_PROJECT"),
+                    MetadataConfig::getProjectId);
             }
 
             @Override
             public String get(String key) {
                 return null;
             }
-
             @Override
             public String resourceType() {
                 return "k8s_container";
@@ -117,7 +118,7 @@ public class BalanceReaderApplication {
                 Map<String, String> map = new HashMap<>();
                 String podName = System.getenv("HOSTNAME");
                 String containerName = podName.substring(0,
-                        podName.indexOf("-"));
+                    podName.indexOf("-"));
                 map.put("location", MetadataConfig.getZone());
                 map.put("container_name", containerName);
                 map.put("pod_name", podName);
@@ -129,27 +130,17 @@ public class BalanceReaderApplication {
     }
 
     /**
-     * Resolves the GCP project ID for metrics export.
-     * Prefers the GOOGLE_CLOUD_PROJECT env var over the GCE metadata server
-     * to support cross-project Workload Identity setups (issue #2309).
-     * Evaluates {@code metadataProjectIdSupplier} lazily so the metadata server
-     * is not queried when GOOGLE_CLOUD_PROJECT is already set.
-     *
-     * @param envProjectId              value of GOOGLE_CLOUD_PROJECT env var (may be null)
-     * @param metadataProjectIdSupplier lazy supplier for GCE metadata server project ID
-     * @return resolved project ID, or empty string if both are null
+     * Resolves the GCP project ID for metrics export, preferring
+     * GOOGLE_CLOUD_PROJECT over the GCE metadata server (evaluated lazily).
      */
     static String resolveProjectId(String envProjectId,
-            Supplier<String> metadataProjectIdSupplier) {
-        if (envProjectId != null && !envProjectId.isEmpty()) {
-            return envProjectId;
+        Supplier<String> metadataProjectIdSupplier) {
+        if (envProjectId != null && !envProjectId.isBlank()) {
+            return envProjectId.trim();
         }
         String metadataProjectId = metadataProjectIdSupplier != null
-                ? metadataProjectIdSupplier.get()
-                : null;
-        if (metadataProjectId != null) {
-            return metadataProjectId;
-        }
-        return "";
+            ? metadataProjectIdSupplier.get()
+            : null;
+        return metadataProjectId != null ? metadataProjectId : "";
     }
 }
