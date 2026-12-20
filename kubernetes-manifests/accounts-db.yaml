@@ -80,7 +80,10 @@ spec:
         tier: db
     spec:
       containers:
-        - envFrom:
+        - env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          envFrom:
             - configMapRef:
                 name: environment-config
             - configMapRef:
@@ -98,11 +101,17 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - all
+            privileged: false
           volumeMounts:
             - mountPath: /var/lib/postgresql/data
               name: postgresdb
-              subPath: postgres
       securityContext:
+        fsGroup: 70
         runAsGroup: 70
         runAsNonRoot: true
         runAsUser: 70
