@@ -23,7 +23,7 @@ module.exports = defineConfig({
     "defaultCommandTimeout": 6000,
     "pageLoadTimeout": 10000,
     "responseTimeout": 10000,
-    "env": {
+    "expose": {
         "messages": {
             "transaction": {
                 "empty": "No Transactions Found",

@@ -31,7 +31,7 @@ module "boa-istio" {
   project_id        = data.google_project.project.project_id
   cluster_name      = module.gke.name
   cluster_location  = module.gke.location
-  module_depends_on = [module.asm.wait]
+  module_depends_on = [google_gke_hub_feature_membership.asm]
 
   kubectl_create_command  = "kubectl apply -f https://raw.githubusercontent.com/GoogleCloudPlatform/bank-of-anthos/${var.sync_branch}/extras/istio/frontend-ingress.yaml"
   kubectl_destroy_command = "kubectl delete -f https://raw.githubusercontent.com/GoogleCloudPlatform/bank-of-anthos/${var.sync_branch}/extras/istio/frontend-ingress.yaml"

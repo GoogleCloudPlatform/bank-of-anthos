@@ -14,22 +14,35 @@
  * limitations under the License.
  */
 
-module "acm" {
-  source                   = "terraform-google-modules/kubernetes-engine/google//modules/acm"
-  version                  = "~> 29.0"
-  project_id               = data.google_project.project.project_id
-  location                 = module.gke.location
-  cluster_name             = module.gke.name
+resource "google_gke_hub_feature" "acm" {
+  provider = google-beta
+  name     = "configmanagement"
+  location = "global"
+  project  = data.google_project.project.project_id
 
-  sync_repo     = var.sync_repo
-  sync_branch   = var.sync_branch
-  sync_revision = var.sync_rev
-  policy_dir    = var.policy_dir
-  source_format = "unstructured"
+  depends_on = [module.enabled_google_apis]
+}
 
-  secret_type = "none"
-    
-  create_metrics_gcp_sa = false
+resource "google_gke_hub_feature_membership" "acm" {
+  provider   = google-beta
+  project    = data.google_project.project.project_id
+  location   = "global"
+  feature    = google_gke_hub_feature.acm.name
+  membership = google_gke_hub_membership.gke.membership_id
+
+  configmanagement {
+    config_sync {
+      enabled       = true
+      source_format = "unstructured"
+      git {
+        sync_repo   = var.sync_repo
+        sync_branch = var.sync_branch
+        sync_rev    = var.sync_rev
+        policy_dir  = var.policy_dir
+        secret_type = "none"
+      }
+    }
+  }
 
   depends_on = [time_sleep.wait-for-istio-labels]
 }

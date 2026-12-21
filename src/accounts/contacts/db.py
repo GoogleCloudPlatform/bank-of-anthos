@@ -32,7 +32,7 @@ class ContactsDb:
         self.logger = logger
         self.contacts_table = Table(
             "contacts",
-            MetaData(self.engine),
+            MetaData(),
             Column("username", String, nullable=False),
             Column("label", String, nullable=False),
             Column("account_num", String, nullable=False),
@@ -55,7 +55,7 @@ class ContactsDb:
         """
         statement = self.contacts_table.insert().values(contact)
         self.logger.debug("QUERY: %s", str(statement))
-        with self.engine.connect() as conn:
+        with self.engine.begin() as conn:
             conn.execute(statement)
 
     def get_contacts(self, username):
@@ -72,7 +72,7 @@ class ContactsDb:
         )
         self.logger.debug("QUERY: %s", str(statement))
         with self.engine.connect() as conn:
-            result = conn.execute(statement)
+            result = conn.execute(statement).mappings().all()
         for row in result:
             contact = {
                 "label": row["label"],

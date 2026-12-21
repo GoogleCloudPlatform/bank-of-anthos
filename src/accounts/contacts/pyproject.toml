@@ -15,7 +15,7 @@
 [project]
 name = "contacts"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "attrs>=23.2.0",
     "bcrypt>=4.3.0",
@@ -58,7 +58,7 @@ dependencies = [
     "requests>=2.32.5",
     "rsa>=4.9.1",
     "six>=1.17.0",
-    "sqlalchemy>=1.4.54,<2.0",
+    "sqlalchemy[asyncio]>=2.0.52",
     "urllib3>=2.6.3",
     "wcwidth>=0.2.14",
     "webencodings>=0.5.1",

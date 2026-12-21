@@ -14,15 +14,43 @@
  * limitations under the License.
  */
 
-module "asm" {
-  source                    = "terraform-google-modules/kubernetes-engine/google//modules/asm"
-  version                   = "~> 29.0"
-  project_id                = data.google_project.project.project_id
-  cluster_name              = module.gke.name
-  cluster_location          = module.gke.location
-  enable_cni                = true
-  enable_fleet_registration = false
-  enable_mesh_feature       = true
+resource "google_gke_hub_membership" "gke" {
+  provider      = google-beta
+  project       = data.google_project.project.project_id
+  membership_id = "${module.gke.name}-membership"
+
+  endpoint {
+    gke_cluster {
+      resource_link = "//container.googleapis.com/${module.gke.cluster_id}"
+    }
+  }
+
+  authority {
+    issuer = "https://container.googleapis.com/v1/${module.gke.cluster_id}"
+  }
+
+  depends_on = [module.enabled_google_apis]
+}
+
+resource "google_gke_hub_feature" "asm" {
+  provider = google-beta
+  name     = "servicemesh"
+  location = "global"
+  project  = data.google_project.project.project_id
+
+  depends_on = [module.enabled_google_apis]
+}
+
+resource "google_gke_hub_feature_membership" "asm" {
+  provider   = google-beta
+  project    = data.google_project.project.project_id
+  location   = "global"
+  feature    = google_gke_hub_feature.asm.name
+  membership = google_gke_hub_membership.gke.membership_id
+
+  mesh {
+    management = "MANAGEMENT_AUTOMATIC"
+  }
 }
 
 module "istio-annotation" {
@@ -31,7 +59,7 @@ module "istio-annotation" {
   project_id              = data.google_project.project.project_id
   cluster_name            = module.gke.name
   cluster_location        = module.gke.location
-  module_depends_on       = [module.gke]
+  module_depends_on       = [google_gke_hub_feature_membership.asm]
   kubectl_create_command  = "kubectl annotate --overwrite namespace default mesh.cloud.google.com/proxy='{\"managed\":\"true\"}'"
   kubectl_destroy_command = "kubectl annotate --overwrite namespace default mesh.cloud.google.com/proxy='{\"managed\":\"false\"}'"
 }
@@ -43,7 +71,7 @@ module "istio-injection-label" {
   project_id              = data.google_project.project.project_id
   cluster_name            = module.gke.name
   cluster_location        = module.gke.location
-  module_depends_on       = [module.gke]
+  module_depends_on       = [google_gke_hub_feature_membership.asm]
   kubectl_create_command  = "kubectl label namespace default istio-injection=enabled istio.io/rev- --overwrite"
   kubectl_destroy_command = "kubectl label namespace default istio-injection-"
 }

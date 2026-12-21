@@ -22,8 +22,8 @@ provider "kubernetes" {
 
 # production autopilot cluster
 module "gke_production" {
-  source = "terraform-google-modules/kubernetes-engine/google//modules/beta-autopilot-private-cluster"
-  version = "29.0.0"
+  source  = "terraform-google-modules/kubernetes-engine/google//modules/beta-autopilot-private-cluster"
+  version = "~> 47.2.0"
 
   project_id              = var.project_id
   name                    = "production"
@@ -76,7 +76,7 @@ resource "google_service_account_iam_member" "gke_workload_production_identity" 
 # CloudSQL Postgres production instance
 module "cloudsql_production" {
   source  = "GoogleCloudPlatform/sql-db/google//modules/postgresql"
-  version = "~> 20.2.0"
+  version = "~> 28.4.0"
 
   project_id = var.project_id
   region     = var.region

@@ -78,7 +78,7 @@ spec:
             cpu: 100m
             memory: 128Mi
         volumeMounts:
-        - mountPath: /var/lib/postgresql/data
+        - mountPath: /var/lib/postgresql
           name: postgresdb
           subPath: postgres
       serviceAccountName: default
