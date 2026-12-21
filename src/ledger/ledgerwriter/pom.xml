@@ -35,7 +35,7 @@
         <java.version>17</java.version>
         <bootstrap.version>4.6.2</bootstrap.version>
         <checkstyle.config.location>${project.basedir}/checkstyle.xml</checkstyle.config.location>
-        <spring-cloud.version>2025.1.5</spring-cloud.version>
+        <spring-cloud.version>2025.1.6</spring-cloud.version>
     </properties>
 
      <dependencyManagement>
@@ -57,14 +57,14 @@
             <dependency>
                 <groupId>com.google.cloud</groupId>
                 <artifactId>libraries-bom</artifactId>
-                <version>26.96.0</version>
+                <version>26.97.0</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>io.micrometer</groupId>
                 <artifactId>micrometer-bom</artifactId>
-                <version>1.18.0</version>
+                <version>1.18.1</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
