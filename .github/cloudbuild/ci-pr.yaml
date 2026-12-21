@@ -378,7 +378,7 @@ steps:
       echo "Cache restore complete: M2_CACHE_EXACT=${M2_CACHE_EXACT} (${M2_HASH}), UV_CACHE_EXACT=${UV_CACHE_EXACT} (${UV_HASH})"
     timeout: 180s
 
-  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
     id: run-unit-tests
     waitFor: ['detect-changes', 'download-caches']
     volumes:
@@ -508,7 +508,7 @@ steps:
       exit "${FAILED}"
     timeout: 900s
 
-  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
     id: build-and-push-images
     waitFor: ['run-unit-tests']
     volumes:
@@ -550,7 +550,7 @@ steps:
       - "BUILD_ID=$BUILD_ID"
     timeout: 900s
 
-  - name: gcr.io/k8s-skaffold/skaffold:v2.25.0
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
     id: deploy-verify-and-cleanup
     waitFor: ['check-licenses', 'build-and-push-images']
     volumes:
