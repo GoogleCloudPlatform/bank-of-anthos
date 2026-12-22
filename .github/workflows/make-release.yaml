@@ -98,22 +98,71 @@ jobs:
 
           bash ./docs/releasing/make-release.sh
 
-      - name: Create Pull Request
+      - name: Create Pull Request or Print Instructions
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
           NEW_VERSION: ${{ inputs.version }}
-          PR_BODY: |
-            This PR releases Bank of Anthos `${{ inputs.version }}`.
-
-            ## Tasks
-            - [ ] Checks are all passing
-            - [ ] Deploy production environment (https://cymbal-bank.fsi.cymbal.dev)
-            - [ ] Merge PR
-            - [ ] Publish release notes
-            - [ ] Announce the release
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          gh pr create \
-            --title "release/${NEW_VERSION}" \
-            --body "$PR_BODY" \
-            --head "release/${NEW_VERSION}" \
-            --base "main"
+          PR_TITLE="release/${NEW_VERSION}"
+          PR_BODY=$(cat <<EOF
+          This PR releases Bank of Anthos \`${NEW_VERSION}\`.
+
+          ## Tasks
+          - [ ] Checks are all passing
+          - [ ] Merge PR (automatically creates the \`${NEW_VERSION}\` tag on \`main\`)
+          - [ ] Publish release notes
+          - [ ] Deploy production environment (https://cymbal-bank.fsi.cymbal.dev)
+          - [ ] Update ledgermonolith GCS bucket if \`src/ledgermonolith/\` changed
+          - [ ] Announce the release
+          EOF
+          )
+
+          if [[ -n "${RELEASE_PAT}" ]]; then
+            PR_URL=$(GH_TOKEN="${RELEASE_PAT}" gh pr create \
+              --title "${PR_TITLE}" \
+              --body "${PR_BODY}" \
+              --head "release/${NEW_VERSION}" \
+              --base "main")
+            {
+              echo "### Release branch and PR created for \`${NEW_VERSION}\`"
+              echo ""
+              echo "- Branch: \`release/${NEW_VERSION}\`"
+              echo "- Pull request: ${PR_URL}"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            # Opening a PR with GITHUB_TOKEN makes github-actions[bot] the PR opener,
+            # which fails cla/google and gates Cloud Build (/gcbrun) and pull_request
+            # workflows. Provide a pre-filled link so a CLA-covered maintainer opens it.
+            COMPARE_URL=$(PR_TITLE="${PR_TITLE}" PR_BODY="${PR_BODY}" python3 - <<'PY'
+          import os
+          import urllib.parse
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          version = os.environ["NEW_VERSION"]
+          params = urllib.parse.urlencode({
+              "expand": "1",
+              "title": os.environ["PR_TITLE"],
+              "body": os.environ["PR_BODY"],
+          })
+          print(f"https://github.com/{repo}/compare/main...release/{version}?{params}")
+          PY
+            )
+            {
+              echo "### Release branch \`release/${NEW_VERSION}\` pushed"
+              echo ""
+              echo "\`RELEASE_PAT\` is not configured, so the PR was not opened as \`github-actions[bot]\` (which fails \`cla/google\` and requires manual \`/gcbrun\` and workflow approvals)."
+              echo ""
+              echo "**Next step — open the release PR as yourself:**"
+              echo ""
+              echo "- [Create release PR for \`${NEW_VERSION}\`](${COMPARE_URL})"
+              echo ""
+              echo "Or via the GitHub CLI:"
+              echo ""
+              echo '```sh'
+              echo "gh pr create --base main --head release/${NEW_VERSION} --title \"release/${NEW_VERSION}\" --body \"This PR releases Bank of Anthos \\\`${NEW_VERSION}\\\`.\""
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+            echo "Release branch release/${NEW_VERSION} pushed."
+            echo "Open the PR here: ${COMPARE_URL}"
+          fi
