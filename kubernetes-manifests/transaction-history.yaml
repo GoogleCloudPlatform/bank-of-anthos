@@ -65,7 +65,7 @@ spec:
       containers:
         - env:
             - name: VERSION
-              value: v0.6.11
+              value: v0.6.12
             - name: PORT
               value: "8080"
             - name: ENABLE_TRACING
@@ -93,7 +93,7 @@ spec:
                 name: environment-config
             - configMapRef:
                 name: ledger-db-config
-          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/transactionhistory:v0.6.11@sha256:609acd4d93aed03139a59e3c4f58bedb695cf4649dbe6fae636d2f45bad3d811
+          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/transactionhistory:v0.6.12@sha256:e0ae139e91877951497e3b6206a1eec07768f6dc5b895d051bc9bea078bbd706
           livenessProbe:
             httpGet:
               path: /healthy
@@ -106,8 +106,8 @@ spec:
             httpGet:
               path: /ready
               port: 8080
-            initialDelaySeconds: 60
-            periodSeconds: 5
+            initialDelaySeconds: 0
+            periodSeconds: 3
             timeoutSeconds: 10
           resources:
             limits:
@@ -115,9 +115,9 @@ spec:
               ephemeral-storage: 0.5Gi
               memory: 512Mi
             requests:
-              cpu: 100m
+              cpu: 500m
               ephemeral-storage: 0.5Gi
-              memory: 256Mi
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -126,11 +126,11 @@ spec:
             privileged: false
             readOnlyRootFilesystem: true
           startupProbe:
-            failureThreshold: 30
+            failureThreshold: 60
             httpGet:
               path: /healthy
               port: 8080
-            periodSeconds: 10
+            periodSeconds: 3
           volumeMounts:
             - mountPath: /tmp
               name: tmp

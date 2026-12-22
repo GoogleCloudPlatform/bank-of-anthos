@@ -65,7 +65,7 @@ spec:
       containers:
         - env:
             - name: VERSION
-              value: v0.6.11
+              value: v0.6.12
             - name: PORT
               value: "8080"
             - name: ENABLE_TRACING
@@ -87,14 +87,14 @@ spec:
                 name: service-api-config
             - configMapRef:
                 name: ledger-db-config
-          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/ledgerwriter:v0.6.11@sha256:b66efed587c295788369459898e7ae5a5e15150c3fcd782170c19a8c4b31059d
+          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/ledgerwriter:v0.6.12@sha256:fd04c2661b0d6ffd0e66e2a86ede911b2dbb37ffabf6ecaf7446f8fee080d493
           name: ledgerwriter
           readinessProbe:
             httpGet:
               path: /ready
               port: 8080
-            initialDelaySeconds: 60
-            periodSeconds: 5
+            initialDelaySeconds: 0
+            periodSeconds: 3
             timeoutSeconds: 10
           resources:
             limits:
@@ -102,9 +102,9 @@ spec:
               ephemeral-storage: 0.5Gi
               memory: 512Mi
             requests:
-              cpu: 100m
+              cpu: 500m
               ephemeral-storage: 0.5Gi
-              memory: 256Mi
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -113,11 +113,11 @@ spec:
             privileged: false
             readOnlyRootFilesystem: true
           startupProbe:
-            failureThreshold: 30
+            failureThreshold: 60
             httpGet:
               path: /ready
               port: 8080
-            periodSeconds: 10
+            periodSeconds: 3
           volumeMounts:
             - mountPath: /tmp
               name: tmp

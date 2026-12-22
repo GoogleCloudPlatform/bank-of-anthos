@@ -65,7 +65,7 @@ spec:
       containers:
         - env:
             - name: VERSION
-              value: v0.6.11
+              value: v0.6.12
             - name: PORT
               value: "8080"
             - name: ENABLE_TRACING
@@ -77,24 +77,24 @@ spec:
                 name: environment-config
             - configMapRef:
                 name: accounts-db-config
-          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/contacts:v0.6.11@sha256:67be31ff16e6e8de0ca0f8ee8fa9c23a900d89b2127d9877e69c488384ef8c2a
+          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/contacts:v0.6.12@sha256:1efb4adcbf82fc786865838880050cebf72fd954f7635b99c8520e00db5fe03e
           name: contacts
           readinessProbe:
             httpGet:
               path: /ready
               port: 8080
-            initialDelaySeconds: 10
-            periodSeconds: 5
+            initialDelaySeconds: 2
+            periodSeconds: 2
             timeoutSeconds: 10
           resources:
             limits:
               cpu: 250m
               ephemeral-storage: 0.25Gi
-              memory: 128Mi
+              memory: 256Mi
             requests:
-              cpu: 100m
+              cpu: 250m
               ephemeral-storage: 0.25Gi
-              memory: 64Mi
+              memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

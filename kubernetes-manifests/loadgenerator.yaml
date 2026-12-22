@@ -40,13 +40,13 @@ spec:
     spec:
       containers:
         - env:
+            - name: USERS
+              value: "2"
             - name: FRONTEND_ADDR
               value: frontend:80
-            - name: USERS
-              value: "5"
             - name: LOG_LEVEL
               value: error
-          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/loadgenerator:v0.6.11@sha256:59928b82854e79bcf4c30561a6268fcb20a7a53275111b2fcb9174d28dc97a4c
+          image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/loadgenerator:v0.6.12@sha256:584f8c93f94b5bcaf1393d86e3b448f0592a261e67fcc037638547ab98454d44
           name: loadgenerator
           resources:
             limits:
