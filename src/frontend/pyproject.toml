@@ -15,7 +15,7 @@
 [project]
 name = "frontend"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "flask>=3.1.2",
     "requests>=2.32.5",

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-const defaultUser = Cypress.env('defaultUser')
+const defaultUser = Cypress.expose('defaultUser')
 const username = defaultUser.username
 const password = defaultUser.password
 const name = defaultUser.name
@@ -33,7 +33,7 @@ describe('Pre-filled Credentials on Login Form', function() {
 })
 
 describe('Default Credentials on Form Submission', function() {
-  const transactionMsgs = Cypress.env('messages').transaction
+  const transactionMsgs = Cypress.expose('messages').transaction
 
   beforeEach(function() {
     cy.login(username, password)
