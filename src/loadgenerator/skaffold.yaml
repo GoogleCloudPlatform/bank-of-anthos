@@ -19,9 +19,15 @@ metadata:
 profiles:
 - name: development
   build:
+    local:
+      useDockerCLI: true
+      useBuildkit: true
     artifacts:
     - image: loadgenerator
       context: .
+      docker:
+        buildArgs:
+          BUILDKIT_INLINE_CACHE: "1"
     tagPolicy:
       sha256: {}
   manifests:

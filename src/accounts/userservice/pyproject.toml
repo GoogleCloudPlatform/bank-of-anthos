@@ -15,7 +15,7 @@
 [project]
 name = "userservice"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "attrs>=23.2.0",
     "bcrypt>=4.3.0",
@@ -46,7 +46,7 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.60b1",
     "packaging>=23.2",
     "pluggy>=1.6.0",
-    "psycopg2-binary>=2.9.11",
+    "psycopg[binary]>=3.2.0",
     "py>=1.11.0",
     "pyasn1>=0.6.4",
     "pyasn1-modules>=0.4.2",
@@ -58,7 +58,7 @@ dependencies = [
     "requests>=2.32.5",
     "rsa>=4.9.1",
     "six>=1.17.0",
-    "sqlalchemy>=1.4.54,<2.0",
+    "sqlalchemy[asyncio]>=2.0.52",
     "urllib3>=2.6.0",
     "wcwidth>=0.2.14",
     "webencodings>=0.5.1",

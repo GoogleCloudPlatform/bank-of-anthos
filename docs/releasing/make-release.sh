@@ -91,10 +91,10 @@ for moduleDashed in frontend contacts userservice balance-reader ledger-writer t
 done
 cp "${SCRIPT_DIR}/header.txt" "${REPO_ROOT}/${RELEASE_DIR}/ledger-db.yaml"
 skaffold render --build-artifacts="artifacts.json" --profile "${PROFILE}" \
-                  --module="ledger-db" > "${REPO_ROOT}/${RELEASE_DIR}/ledger-db.yaml"
+                  --module="ledger-db" >> "${REPO_ROOT}/${RELEASE_DIR}/ledger-db.yaml"
 cp "${SCRIPT_DIR}/header.txt" "${REPO_ROOT}/${RELEASE_DIR}/accounts-db.yaml"
 skaffold render --build-artifacts="artifacts.json" --profile "${PROFILE}" \
-                  --module="accounts-db" > "${REPO_ROOT}/${RELEASE_DIR}/accounts-db.yaml"
+                  --module="accounts-db" >> "${REPO_ROOT}/${RELEASE_DIR}/accounts-db.yaml"
 cp "${REPO_ROOT}/iac/acm-multienv-cicd-anthos-autopilot/base/config.yaml" "${REPO_ROOT}/${RELEASE_DIR}/config.yaml"
 
 # update version in manifests and terraform scripts (cross-platform compatible)
@@ -106,13 +106,11 @@ else
   sed -i -e "s@sync_branch  = .*@sync_branch  = \"release/${NEW_VERSION}\"@g" "${REPO_ROOT}/iac/tf-anthos-gke/terraform.tfvars"
 fi
 
-# create release branch and tag
+# create release branch (tag is created on main after the PR merges)
 git checkout -b "release/${NEW_VERSION}"
 git add "${REPO_ROOT}/${RELEASE_DIR}/*.yaml"
 git add "${REPO_ROOT}/iac/tf-anthos-gke/terraform.tfvars"
 git commit -m "release/${NEW_VERSION}"
-git tag "${NEW_VERSION}"
 
-# push branch and tag upstream
+# push branch upstream
 git push --set-upstream origin "release/${NEW_VERSION}"
-git push --tags

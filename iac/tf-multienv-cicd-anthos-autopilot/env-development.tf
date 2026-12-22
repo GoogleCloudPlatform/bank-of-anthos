@@ -22,8 +22,8 @@ provider "kubernetes" {
 
 # development autopilot cluster
 module "gke_development" {
-  source = "terraform-google-modules/kubernetes-engine/google//modules/beta-autopilot-private-cluster"
-  version = "29.0.0"
+  source  = "terraform-google-modules/kubernetes-engine/google//modules/beta-autopilot-private-cluster"
+  version = "~> 47.2.0"
 
   project_id              = var.project_id
   name                    = "development"

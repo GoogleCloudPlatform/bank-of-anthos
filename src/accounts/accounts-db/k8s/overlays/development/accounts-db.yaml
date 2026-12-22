@@ -36,13 +36,6 @@ spec:
       containers:
       - name: accounts-db
         image: accounts-db
-        env:
-          # Keep the data directory one level below the volume mount so the
-          # postgres entrypoint creates it, owned by the postgres user (70),
-          # and initdb can chmod it to 0700. The mount root itself is owned
-          # by root and cannot be chmod-ed by a non-root user.
-          - name: PGDATA
-            value: /var/lib/postgresql/data/pgdata
         envFrom:
           - configMapRef:
               name: environment-config
@@ -67,7 +60,10 @@ spec:
           privileged: false
         volumeMounts:
         - name: postgresdb
-          mountPath: /var/lib/postgresql/data
+          # Mount at /var/lib/postgresql without subPath so the postgres
+          # entrypoint creates its default PGDATA subdirectory owned by
+          # UID 70 (writable via fsGroup: 70) and initdb can chmod it 0700.
+          mountPath: /var/lib/postgresql
       volumes:
       - name: postgresdb
         emptyDir: {}
