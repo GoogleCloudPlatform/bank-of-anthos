@@ -22,6 +22,7 @@ import io.micrometer.stackdriver.StackdriverMeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -97,11 +98,9 @@ public class BalanceReaderApplication {
 
             @Override
             public String projectId() {
-                String id = MetadataConfig.getProjectId();
-                if (id == null) {
-                    id = "";
-                }
-                return id;
+                return resolveProjectId(
+                    System.getenv("GOOGLE_CLOUD_PROJECT"),
+                    MetadataConfig::getProjectId);
             }
 
             @Override
@@ -127,5 +126,20 @@ public class BalanceReaderApplication {
                 return map;
             }
         }).build();
+    }
+
+    /**
+     * Resolves the GCP project ID for metrics export, preferring
+     * GOOGLE_CLOUD_PROJECT over the GCE metadata server (evaluated lazily).
+     */
+    static String resolveProjectId(String envProjectId,
+        Supplier<String> metadataProjectIdSupplier) {
+        if (envProjectId != null && !envProjectId.isBlank()) {
+            return envProjectId.trim();
+        }
+        String metadataProjectId = metadataProjectIdSupplier != null
+            ? metadataProjectIdSupplier.get()
+            : null;
+        return metadataProjectId != null ? metadataProjectId : "";
     }
 }
