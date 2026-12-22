@@ -43,7 +43,7 @@ ifndef GCS_BUCKET
 	# ATTENTION: Deployment proceeding with canonical pre-built monolith artifacts
 endif
 	# build and deploy Bank of Anthos along with a monolith backend service
-	mvn -f src/ledgermonolith/ package
+	./mvnw -f src/ledgermonolith/ package
 	src/ledgermonolith/scripts/build-artifacts.sh
 	src/ledgermonolith/scripts/deploy-monolith.sh
 	sed -i 's/\[PROJECT_ID\]/${PROJECT_ID}/g' src/ledgermonolith/config.yaml
@@ -61,7 +61,7 @@ ifndef GCS_BUCKET
 	$(error GCS_BUCKET is undefined; specify a Google Cloud Storage bucket to store your build artifacts)
 endif
 	# build the artifacts for the ledgermonolith service 
-	mvn -f src/ledgermonolith/ package
+	./mvnw -f src/ledgermonolith/ package
 	src/ledgermonolith/scripts/build-artifacts.sh
 
 monolith-deploy: check-env
@@ -73,7 +73,7 @@ endif
 	src/ledgermonolith/scripts/deploy-monolith.sh
 
 checkstyle:
-	mvn checkstyle:check
+	./mvnw checkstyle:check
 	# disable warnings: import loading, todos, function members, duplicate code, public methods
 	(cd src/frontend && uv run pylint --rcfile=../../.pylintrc *.py)
 	(cd src/accounts/contacts && uv run pylint --rcfile=../../../.pylintrc *.py)
@@ -84,7 +84,7 @@ test-e2e:
 	docker run -it -v ${E2E_PATH}:/e2e -w /e2e -e CYPRESS_baseUrl=$${E2E_URL} cypress/included:5.0.0 $(E2E_FLAGS)
 
 test-unit:
-	mvn test
+	./mvnw test
 	for SERVICE in "accounts/contacts" "accounts/userservice"; \
 	do \
 		(cd src/$$SERVICE && uv run pytest -v -p no:warnings); \

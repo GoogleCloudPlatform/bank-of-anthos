@@ -119,14 +119,43 @@ Once the PR is merged, the `Tag Release on Merge` workflow (`.github/workflows/t
 
 ## Deploy to the production environment
 
-After the release PR is merged and release notes are published, promote the staging builds to the live production instance (`https://cymbal-bank.fsi.cymbal.dev`):
+After the release PR is merged and release notes are published, deploy the release-tagged (`vX.Y.Z`) images to the live production instance (`https://cymbal-bank.fsi.cymbal.dev`).
 
-1. Open the [Cloud Deploy dashboard](https://pantheon.corp.google.com/deploy/delivery-pipelines?project=bank-of-anthos-ci).
-2. For each of the 6 service delivery pipelines (`frontend`, `userservice`, `contacts`, `ledgerwriter`, `balancereader`, `transactionhistory`), verify that the latest staging rollout is green and click **Promote**.
+> **Important:** Create Cloud Deploy releases pinned to the `:vX.Y.Z` tags rather than promoting `:latest` `main`-branch staging releases. Artifact Registry's `delete-untagged-images` cleanup policy deletes untagged `:latest` digests after 14 days (causing `ImagePullBackOff` on node rotations), whereas `vX.Y.Z`-tagged release images are exempt from cleanup.
+
+1. Create a Cloud Deploy release for each of the 6 services pinned to `vX.Y.Z` (from a clean checkout of tag `vX.Y.Z`, using each pipeline's dedicated `release-source-staging-*` bucket):
+
+   ```sh
+   export VERSION=vX.Y.Z
+   export RELEASE_SUFFIX=$(echo "${VERSION}" | tr '.' '-')
+   export REPO="us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos"
+
+   create_release() {
+     local svc="$1"
+     local skaffold_file="$2"
+     gcloud deploy releases create "${svc}-${RELEASE_SUFFIX}" \
+       --project=bank-of-anthos-ci \
+       --region=us-central1 \
+       --delivery-pipeline="${svc}" \
+       --source=. \
+       --skaffold-file="${skaffold_file}" \
+       --gcs-source-staging-dir="gs://release-source-staging-${svc}-682719828243/${VERSION}" \
+       --images="${svc}=${REPO}/${svc}:${VERSION},e2e-tests=${REPO}/e2e-tests:${VERSION}"
+   }
+
+   create_release frontend           src/frontend/skaffold.yaml
+   create_release userservice        src/accounts/userservice/skaffold.yaml
+   create_release contacts           src/accounts/contacts/skaffold.yaml
+   create_release ledgerwriter       src/ledger/ledgerwriter/skaffold.yaml
+   create_release balancereader      src/ledger/balancereader/skaffold.yaml
+   create_release transactionhistory src/ledger/transactionhistory/skaffold.yaml
+   ```
+
+2. Open the [Cloud Deploy dashboard](https://pantheon.corp.google.com/deploy/delivery-pipelines?project=bank-of-anthos-ci), verify that each `${svc}-${RELEASE_SUFFIX}` staging rollout is green, and click **Promote** (or promote via CLI with `gcloud deploy releases promote --delivery-pipeline="${svc}" --release="${svc}-${RELEASE_SUFFIX}" --project=bank-of-anthos-ci --region=us-central1`).
 
    ![Cloud Deploy](/docs/img/cloud-deploy.png)
 
-3. Wait for all promotion rollouts to succeed.
+3. Wait for all 6 production rollouts (including post-deploy verification) to succeed.
 4. Verify the production deployment is healthy at https://cymbal-bank.fsi.cymbal.dev.
 
 ## Update the ledgermonolith bucket
