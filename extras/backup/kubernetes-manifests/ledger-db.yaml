@@ -66,7 +66,7 @@ spec:
             name: ledger-db-config
         - configMapRef:
             name: demo-data-config
-        image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/ledger-db:v0.6.11@sha256:b434822c3122bc3f4681741fc863c02f7bb2f476b0d6b307e2282b49d896c3dd
+        image: us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos/ledger-db:v0.6.12@sha256:e137da2fde683d061c0bee82ea181f0ae7442318b4e3be43bfeb08defbc1e1cc
         name: postgres
         ports:
         - containerPort: 5432
