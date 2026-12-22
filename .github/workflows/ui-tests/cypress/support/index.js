@@ -32,7 +32,7 @@
 import './commands'
 
 
-if(Cypress.env('screenshots') == false) {
+if(Cypress.expose('screenshots') == false) {
 Cypress.Screenshot.defaults({
   screenshotOnRunFailure: false,
 })

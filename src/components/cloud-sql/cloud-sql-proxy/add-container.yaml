@@ -23,7 +23,7 @@
         configMapKeyRef:
           name: cloud-sql-admin
           key: connectionName
-    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.8.0-alpine@sha256:bd14f09aa889b490a361522293cc4aa539937b6d64bc740794843ac814e58f6f
+    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.3-alpine@sha256:2a2adab9e7140d15473a5e140763852ba6a8b3448990bff63b0f7464da8e263a
     name: cloud-sql-proxy
     resources:
       limits:

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-const invalidFeedback = Cypress.env('messages').invalidFeedback
+const invalidFeedback = Cypress.expose('messages').invalidFeedback
 
 describe('User can navigate to create account screen', function() {
     it('from login', function() {
@@ -105,7 +105,7 @@ describe('User can create account', function() {
     })
 
     it('sees empty transaction history message', function() {
-        const transactionMsgs = Cypress.env('messages').transaction
+        const transactionMsgs = Cypress.expose('messages').transaction
         // sees empty transaction history message
         cy.get('#transaction-table').children('.card-table-header').contains(transactionMsgs.empty)
         // does not see error message

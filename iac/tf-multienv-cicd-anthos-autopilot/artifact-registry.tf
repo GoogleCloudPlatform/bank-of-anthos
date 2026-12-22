@@ -14,11 +14,39 @@
 
 # create artifact registry for container images
 resource "google_artifact_registry_repository" "container_registry" {
-  repository_id = local.application_name
-  location      = var.region
-  format        = "docker"
-  description   = "Bank of Anthos docker repository"
-  project       = var.project_id
+  repository_id          = local.application_name
+  location               = var.region
+  format                 = "docker"
+  description            = "Bank of Anthos docker repository"
+  project                = var.project_id
+  cleanup_policy_dry_run = false
+
+  cleanup_policies {
+    id     = "delete-pr-images"
+    action = "DELETE"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["pr-"]
+      older_than   = "604800s" # 7 days
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-untagged-images"
+    action = "DELETE"
+    condition {
+      tag_state  = "UNTAGGED"
+      older_than = "1209600s" # 14 days
+    }
+  }
+
+  cleanup_policies {
+    id     = "keep-recent-versions"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 5
+    }
+  }
 
   provider = google-beta
 

@@ -24,9 +24,15 @@ requires:
   - accounts-db
   path: ../accounts-db/skaffold.yaml
 build:
+  local:
+    useDockerCLI: true
+    useBuildkit: true
   artifacts:
   - image: contacts
     context: .
+    docker:
+      buildArgs:
+        BUILDKIT_INLINE_CACHE: "1"
   tagPolicy:
     sha256: {}
 deploy:
@@ -36,38 +42,25 @@ test:
     context: .
     custom:
       - command: |
-          pip install --upgrade pip
-          pip install pylint --quiet --no-cache-dir
-          pip install -r requirements.txt --quiet --no-cache-dir
-          pylint --rcfile=../../../.pylintrc *.py
+          uv run pylint --rcfile=../../../.pylintrc *.py
         timeoutSeconds: 1200
         dependencies: 
           paths:
             - "**/*.py"
             - "../../../.pylintrc"
-            - "requirements.txt"
-  - image: contacts # unit tests
+            - "pyproject.toml"
+            - "uv.lock"
+  - image: contacts # unit tests and code coverage
     context: .
     custom:
       - command: |
-          pip install -r requirements.txt --quiet
-          python3 -m pytest -v -p no:warnings
+          uv run pytest -v -p no:warnings --cov=./ tests/
         timeoutSeconds: 1200
         dependencies: 
           paths:
             - "**/*.py"
-            - "requirements.txt"
-  - image: contacts # code coverage
-    context: .
-    custom:
-      - command: |
-          pip install -r requirements.txt --quiet
-          python3 -m pytest --cov=./ tests/
-        timeoutSeconds: 1200
-        dependencies: 
-          paths:
-            - "**/*.py"
-            - "requirements.txt"
+            - "pyproject.toml"
+            - "uv.lock"
 profiles:
 - name: development
   activation:

@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-const defaultUser = Cypress.env('defaultUser')
+const defaultUser = Cypress.expose('defaultUser')
 const username = defaultUser.username
 const password = defaultUser.password
 const name = defaultUser.name
 const recipient = defaultUser.recipients[0]
 
-const transferMsgs = Cypress.env('messages').transfer
-const invalidFeedback = Cypress.env('messages').invalidFeedback
+const transferMsgs = Cypress.expose('messages').transfer
+const invalidFeedback = Cypress.expose('messages').invalidFeedback
 const formatter = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
   });

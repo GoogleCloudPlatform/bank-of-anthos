@@ -13,88 +13,732 @@
 # limitations under the License.
 
 steps:
-  - name: gcr.io/cloud-builders/go:1.16
-    id: install-license-check-script
-    script: |
-      go install github.com/google/addlicense@latest
-    timeout: 120s
   - name: gcr.io/cloud-builders/git
-    id: check-licenses
+    id: detect-changes
+    waitFor: ['-']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
     script: |
       #!/bin/bash
-      set -ex
-      if [[ -d ".git" ]]; then
-        rm -rf .git
+      set -euo pipefail
+
+      RUN_E2E=0
+      RUN_PY_FRONTEND=0
+      RUN_PY_CONTACTS=0
+      RUN_PY_USERSERVICE=0
+      RUN_JAVA_BALANCEREADER=0
+      RUN_JAVA_LEDGERWRITER=0
+      RUN_JAVA_TRANSACTIONHISTORY=0
+      UPDATE_M2_CACHE=0
+      UPDATE_UV_CACHE=0
+      FORCE_ALL=0
+      CHANGED_FILES=""
+
+      if [[ -z "${PR_NUMBER:-}" || -z "${BASE_BRANCH:-}" || -z "${REPO_FULL_NAME:-}" ]]; then
+        echo "PR metadata unavailable (manual run); running full CI pipeline."
+        FORCE_ALL=1
+      else
+        DIFF_DIR="/tmp/diff-repo"
+        rm -rf "${DIFF_DIR}"
+        git init -q "${DIFF_DIR}"
+        if git -C "${DIFF_DIR}" fetch -q --no-tags --filter=blob:none \
+          "https://github.com/${REPO_FULL_NAME}.git" \
+          "refs/heads/${BASE_BRANCH}:refs/heads/base" \
+          "refs/pull/${PR_NUMBER}/head:refs/heads/pr"; then
+          TARGET_REF="refs/heads/pr"
+          if [[ -n "${COMMIT_SHA:-}" ]] && git -C "${DIFF_DIR}" cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null; then
+            TARGET_REF="${COMMIT_SHA}"
+          fi
+          if MERGE_BASE=$(git -C "${DIFF_DIR}" merge-base refs/heads/base "${TARGET_REF}" 2>/dev/null); then
+            CHANGED_FILES=$(git -C "${DIFF_DIR}" diff --name-only "${MERGE_BASE}" "${TARGET_REF}")
+          else
+            echo "Could not determine merge-base; defaulting to full CI pipeline."
+            FORCE_ALL=1
+          fi
+        else
+          echo "Could not fetch base/PR refs; defaulting to full CI pipeline."
+          FORCE_ALL=1
+        fi
+        rm -rf "${DIFF_DIR}"
       fi
-      git init
-      git add --all
-      git -c user.name="CI Bot" -c user.email="<>" commit -m "initial state"
-      ./go/bin/addlicense -ignore 'src/frontend/templates/shared/**' ./
-      git status -s
-      if [[ -n $(git status -s) ]]; then
+
+      if [[ "${FORCE_ALL}" -eq 1 || -z "${CHANGED_FILES}" ]]; then
+        RUN_E2E=1
+        RUN_PY_FRONTEND=1
+        RUN_PY_CONTACTS=1
+        RUN_PY_USERSERVICE=1
+        RUN_JAVA_BALANCEREADER=1
+        RUN_JAVA_LEDGERWRITER=1
+        RUN_JAVA_TRANSACTIONHISTORY=1
+      else
+        echo "Changed files in PR #${PR_NUMBER} vs ${BASE_BRANCH}:"
+        echo "${CHANGED_FILES}"
+        while IFS= read -r f; do
+          [[ -z "${f}" ]] && continue
+          case "${f}" in
+            *.md)
+              # Pure documentation changes do not affect runtime code or tests
+              continue
+              ;;
+            .github/cloudbuild/*)
+              RUN_E2E=1
+              RUN_PY_FRONTEND=1
+              RUN_PY_CONTACTS=1
+              RUN_PY_USERSERVICE=1
+              RUN_JAVA_BALANCEREADER=1
+              RUN_JAVA_LEDGERWRITER=1
+              RUN_JAVA_TRANSACTIONHISTORY=1
+              ;;
+            skaffold.yaml|skaffold-e2e.yaml|.github/workflows/ui-tests/*|src/components/*|iac/acm-multienv-cicd-anthos-autopilot/base/*|iac/acm-multienv-cicd-anthos-autopilot/overlays/development/*)
+              RUN_E2E=1
+              ;;
+            pom.xml|mvnw|.mvn/*)
+              RUN_E2E=1
+              RUN_JAVA_BALANCEREADER=1
+              RUN_JAVA_LEDGERWRITER=1
+              RUN_JAVA_TRANSACTIONHISTORY=1
+              UPDATE_M2_CACHE=1
+              ;;
+            .pylintrc)
+              RUN_PY_FRONTEND=1
+              RUN_PY_CONTACTS=1
+              RUN_PY_USERSERVICE=1
+              ;;
+            src/frontend/pyproject.toml|src/frontend/uv.lock|src/frontend/.python-version)
+              RUN_E2E=1
+              RUN_PY_FRONTEND=1
+              UPDATE_UV_CACHE=1
+              ;;
+            src/frontend/*.py|src/frontend/skaffold.yaml)
+              RUN_E2E=1
+              RUN_PY_FRONTEND=1
+              ;;
+            src/frontend/*)
+              RUN_E2E=1
+              ;;
+            src/accounts/contacts/pyproject.toml|src/accounts/contacts/uv.lock|src/accounts/contacts/.python-version)
+              RUN_E2E=1
+              RUN_PY_CONTACTS=1
+              UPDATE_UV_CACHE=1
+              ;;
+            src/accounts/contacts/*.py|src/accounts/contacts/tests/*|src/accounts/contacts/skaffold.yaml)
+              RUN_E2E=1
+              RUN_PY_CONTACTS=1
+              ;;
+            src/accounts/contacts/*)
+              RUN_E2E=1
+              ;;
+            src/accounts/userservice/pyproject.toml|src/accounts/userservice/uv.lock|src/accounts/userservice/.python-version)
+              RUN_E2E=1
+              RUN_PY_USERSERVICE=1
+              UPDATE_UV_CACHE=1
+              ;;
+            src/accounts/userservice/*.py|src/accounts/userservice/tests/*|src/accounts/userservice/skaffold.yaml)
+              RUN_E2E=1
+              RUN_PY_USERSERVICE=1
+              ;;
+            src/accounts/userservice/*|src/accounts/accounts-db/*|src/accounts/skaffold.yaml)
+              RUN_E2E=1
+              ;;
+            src/ledger/balancereader/pom.xml)
+              RUN_E2E=1
+              RUN_JAVA_BALANCEREADER=1
+              UPDATE_M2_CACHE=1
+              ;;
+            src/ledger/balancereader/src/*|src/ledger/balancereader/checkstyle.xml|src/ledger/balancereader/skaffold.yaml)
+              RUN_E2E=1
+              RUN_JAVA_BALANCEREADER=1
+              ;;
+            src/ledger/balancereader/*)
+              RUN_E2E=1
+              ;;
+            src/ledger/ledgerwriter/pom.xml)
+              RUN_E2E=1
+              RUN_JAVA_LEDGERWRITER=1
+              UPDATE_M2_CACHE=1
+              ;;
+            src/ledger/ledgerwriter/src/*|src/ledger/ledgerwriter/checkstyle.xml|src/ledger/ledgerwriter/skaffold.yaml)
+              RUN_E2E=1
+              RUN_JAVA_LEDGERWRITER=1
+              ;;
+            src/ledger/ledgerwriter/*)
+              RUN_E2E=1
+              ;;
+            src/ledger/transactionhistory/pom.xml)
+              RUN_E2E=1
+              RUN_JAVA_TRANSACTIONHISTORY=1
+              UPDATE_M2_CACHE=1
+              ;;
+            src/ledger/transactionhistory/src/*|src/ledger/transactionhistory/checkstyle.xml|src/ledger/transactionhistory/skaffold.yaml)
+              RUN_E2E=1
+              RUN_JAVA_TRANSACTIONHISTORY=1
+              ;;
+            src/ledger/transactionhistory/*|src/ledger/ledger-db/*|src/ledger/skaffold.yaml)
+              RUN_E2E=1
+              ;;
+            src/loadgenerator/*)
+              RUN_E2E=1
+              ;;
+            src/ledgermonolith/*|src/*/cloudbuild.yaml)
+              # Not deployed in development E2E
+              continue
+              ;;
+            src/*)
+              # Defensive catch-all for any future service added under src/
+              RUN_E2E=1
+              ;;
+          esac
+        done <<< "${CHANGED_FILES}"
+      fi
+
+      RUN_ANY_PY=$((RUN_PY_FRONTEND || RUN_PY_CONTACTS || RUN_PY_USERSERVICE))
+      RUN_ANY_JAVA=$((RUN_JAVA_BALANCEREADER || RUN_JAVA_LEDGERWRITER || RUN_JAVA_TRANSACTIONHISTORY))
+      RUN_ANY_TESTS=$((RUN_ANY_PY || RUN_ANY_JAVA))
+
+      M2_HASH=$(cat pom.xml .mvn/wrapper/maven-wrapper.properties src/ledger/balancereader/pom.xml src/ledger/ledgerwriter/pom.xml src/ledger/transactionhistory/pom.xml | sha256sum | awk '{print substr($1,1,16)}')
+      UV_HASH=$(
+        for f in \
+          src/frontend/pyproject.toml src/frontend/uv.lock src/frontend/.python-version \
+          src/accounts/contacts/pyproject.toml src/accounts/contacts/uv.lock src/accounts/contacts/.python-version \
+          src/accounts/userservice/pyproject.toml src/accounts/userservice/uv.lock src/accounts/userservice/.python-version; do
+          [[ -f "${f}" ]] && cat "${f}"
+        done | sha256sum | awk '{print substr($1,1,16)}'
+      )
+
+      cat <<EOF > /ci-cache/changes.env
+      RUN_E2E=${RUN_E2E}
+      RUN_PY_FRONTEND=${RUN_PY_FRONTEND}
+      RUN_PY_CONTACTS=${RUN_PY_CONTACTS}
+      RUN_PY_USERSERVICE=${RUN_PY_USERSERVICE}
+      RUN_JAVA_BALANCEREADER=${RUN_JAVA_BALANCEREADER}
+      RUN_JAVA_LEDGERWRITER=${RUN_JAVA_LEDGERWRITER}
+      RUN_JAVA_TRANSACTIONHISTORY=${RUN_JAVA_TRANSACTIONHISTORY}
+      RUN_ANY_PY=${RUN_ANY_PY}
+      RUN_ANY_JAVA=${RUN_ANY_JAVA}
+      RUN_ANY_TESTS=${RUN_ANY_TESTS}
+      UPDATE_M2_CACHE=${UPDATE_M2_CACHE}
+      UPDATE_UV_CACHE=${UPDATE_UV_CACHE}
+      M2_HASH=${M2_HASH}
+      UV_HASH=${UV_HASH}
+      EOF
+      echo "CI execution plan:"
+      cat /ci-cache/changes.env
+    env:
+      - "PR_NUMBER=$_PR_NUMBER"
+      - "BASE_BRANCH=$_BASE_BRANCH"
+      - "REPO_FULL_NAME=$REPO_FULL_NAME"
+      - "COMMIT_SHA=$COMMIT_SHA"
+    timeout: 120s
+
+  - name: gcr.io/cloud-builders/gcloud
+    id: check-licenses
+    waitFor: ['-']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+
+      ADDLICENSE_VERSION="v1.2.0"
+      ADDLICENSE_TAR_SHA256="6924296771234b1ba6c969e109b4459cff75e15b259676b61df874a92734b242"
+      ADDLICENSE_BIN_SHA256="dc308b5a737ba9aeee367b4d0263ef2673a87e4e520d27e2296cfd10f22d67ec"
+      CACHE_BUCKET="${CACHE_URI%/*}"
+      ADDLICENSE_GCS="${CACHE_BUCKET}/tools/addlicense-${ADDLICENSE_VERSION}"
+      ADDLICENSE_BIN="/ci-cache/addlicense"
+
+      NEED_DOWNLOAD=1
+      if gcloud storage cp "${ADDLICENSE_GCS}" "${ADDLICENSE_BIN}" 2>/dev/null; then
+        if echo "${ADDLICENSE_BIN_SHA256}  ${ADDLICENSE_BIN}" | sha256sum -c - >/dev/null 2>&1; then
+          NEED_DOWNLOAD=0
+        else
+          echo "WARNING: cached addlicense binary failed SHA-256 verification; re-downloading from upstream."
+          rm -f "${ADDLICENSE_BIN}"
+        fi
+      fi
+
+      if [[ "${NEED_DOWNLOAD}" -eq 1 ]]; then
+        echo "Downloading and verifying addlicense ${ADDLICENSE_VERSION} release binary..."
+        curl -fsSL "https://github.com/google/addlicense/releases/download/${ADDLICENSE_VERSION}/addlicense_${ADDLICENSE_VERSION}_Linux_x86_64.tar.gz" \
+          -o /tmp/addlicense.tar.gz
+        echo "${ADDLICENSE_TAR_SHA256}  /tmp/addlicense.tar.gz" | sha256sum -c -
+        tar -xzf /tmp/addlicense.tar.gz -C /ci-cache addlicense
+        rm -f /tmp/addlicense.tar.gz
+        echo "${ADDLICENSE_BIN_SHA256}  ${ADDLICENSE_BIN}" | sha256sum -c -
+        gcloud storage cp "${ADDLICENSE_BIN}" "${ADDLICENSE_GCS}" || echo "WARNING: failed to cache addlicense binary (non-fatal)"
+      fi
+
+      chmod +x "${ADDLICENSE_BIN}"
+      "${ADDLICENSE_BIN}" -check -ignore 'src/frontend/templates/shared/**' ./
+      echo "All license headers verified."
+    timeout: 120s
+
+  - name: gcr.io/cloud-builders/gcloud
+    id: download-caches
+    waitFor: ['detect-changes']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_E2E}" -eq 0 && "${RUN_ANY_TESTS}" -eq 0 ]]; then
+        echo "No code or manifest changes detected; skipping cache downloads."
+        exit 0
+      fi
+
+      CACHE_BUCKET="${CACHE_URI%/*}"
+      UV_VERSION="0.14.0"
+      UV_TAR_SHA256="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+      UV_BIN_SHA256="e930174cfb1365088be3adfe0c11fc34bf7416696210a38d696fc028c9b0d001"
+      pids=()
+
+      if [[ "${RUN_E2E}" -eq 1 ]]; then
+        (
+          if gcloud storage cp "${CACHE_URI}" "/ci-cache/${CACHE}" 2>/dev/null; then
+            sha256sum "/ci-cache/${CACHE}" | awk '{print $1}' > /ci-cache/skaffold-cache.sha256
+          fi
+        ) &
+        pids+=($!)
+      fi
+
+      if [[ "${RUN_E2E}" -eq 1 || "${RUN_ANY_JAVA}" -eq 1 ]]; then
+        (
+          M2_EXACT=0
+          if gcloud storage cp "${CACHE_BUCKET}/m2/m2-cache-${M2_HASH}.tar.gz" /tmp/m2-cache.tar.gz 2>/dev/null; then
+            M2_EXACT=1
+          elif gcloud storage cp "${CACHE_BUCKET}/m2/m2-cache-default.tar.gz" /tmp/m2-cache.tar.gz 2>/dev/null; then
+            M2_EXACT=0
+          fi
+          if [[ -f /tmp/m2-cache.tar.gz ]]; then
+            mkdir -p /ci-cache/.m2
+            tar -xzf /tmp/m2-cache.tar.gz -C /ci-cache/.m2
+            rm -f /tmp/m2-cache.tar.gz
+          fi
+          echo "${M2_EXACT}" > /ci-cache/m2-cache-exact
+        ) &
+        pids+=($!)
+      fi
+
+      if [[ "${RUN_ANY_PY}" -eq 1 ]]; then
+        (
+          mkdir -p /ci-cache/uv-bin
+          UV_BIN="/ci-cache/uv-bin/uv"
+          UV_GCS="${CACHE_BUCKET}/tools/uv-${UV_VERSION}"
+          NEED_UV=1
+          if gcloud storage cp "${UV_GCS}" "${UV_BIN}" 2>/dev/null; then
+            if echo "${UV_BIN_SHA256}  ${UV_BIN}" | sha256sum -c - >/dev/null 2>&1; then
+              NEED_UV=0
+            else
+              echo "WARNING: cached uv binary failed SHA-256 verification; re-downloading from upstream."
+              rm -f "${UV_BIN}"
+            fi
+          fi
+          if [[ "${NEED_UV}" -eq 1 ]]; then
+            echo "Downloading and verifying uv ${UV_VERSION} release binary..."
+            curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+              -o /tmp/uv.tar.gz
+            echo "${UV_TAR_SHA256}  /tmp/uv.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/uv.tar.gz -C /ci-cache/uv-bin --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+            rm -f /tmp/uv.tar.gz
+            echo "${UV_BIN_SHA256}  ${UV_BIN}" | sha256sum -c -
+            gcloud storage cp "${UV_BIN}" "${UV_GCS}" || echo "WARNING: failed to cache uv binary (non-fatal)"
+          fi
+          chmod +x "${UV_BIN}"
+        ) &
+        pids+=($!)
+
+        (
+          UV_EXACT=0
+          if gcloud storage cp "${CACHE_BUCKET}/uv/uv-cache-${UV_HASH}.tar.gz" /tmp/uv-cache.tar.gz 2>/dev/null; then
+            UV_EXACT=1
+          elif gcloud storage cp "${CACHE_BUCKET}/uv/uv-cache-default.tar.gz" /tmp/uv-cache.tar.gz 2>/dev/null; then
+            UV_EXACT=0
+          fi
+          if [[ -f /tmp/uv-cache.tar.gz ]]; then
+            tar -xzf /tmp/uv-cache.tar.gz -C /ci-cache
+            rm -f /tmp/uv-cache.tar.gz
+          fi
+          echo "${UV_EXACT}" > /ci-cache/uv-cache-exact
+        ) &
+        pids+=($!)
+      fi
+
+      for pid in "${pids[@]}"; do
+        wait "${pid}"
+      done
+
+      M2_CACHE_EXACT=0
+      UV_CACHE_EXACT=0
+      [[ -f /ci-cache/m2-cache-exact ]] && M2_CACHE_EXACT=$(cat /ci-cache/m2-cache-exact)
+      [[ -f /ci-cache/uv-cache-exact ]] && UV_CACHE_EXACT=$(cat /ci-cache/uv-cache-exact)
+      echo "Cache restore complete: M2_CACHE_EXACT=${M2_CACHE_EXACT} (${M2_HASH}), UV_CACHE_EXACT=${UV_CACHE_EXACT} (${UV_HASH})"
+    timeout: 180s
+
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
+    id: run-unit-tests
+    waitFor: ['detect-changes', 'download-caches']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_ANY_TESTS}" -eq 0 ]]; then
+        echo "No testable code changes detected; skipping unit tests and linters."
+        exit 0
+      fi
+
+      run_python_tests() {
+        set -euo pipefail
+        mkdir -p /ci-cache/uv-cache /ci-cache/uv-python /ci-cache/venvs /ci-cache/pytest /ci-cache/coverage
+        export PATH="/ci-cache/uv-bin:${PATH}"
+        export PYTHONDONTWRITEBYTECODE=1
+
+        py_pids=()
+        py_names=()
+
+        if [[ "${RUN_PY_FRONTEND}" -eq 1 ]]; then
+          (
+            echo "[frontend] Running pylint..."
+            cd /workspace/src/frontend
+            UV_PROJECT_ENVIRONMENT=/ci-cache/venvs/frontend \
+              uv run --frozen pylint --rcfile=../../.pylintrc *.py
+          ) > /tmp/test-frontend.log 2>&1 &
+          py_pids+=($!)
+          py_names+=("frontend")
+        fi
+
+        if [[ "${RUN_PY_CONTACTS}" -eq 1 ]]; then
+          (
+            echo "[contacts] Running pylint and pytest..."
+            cd /workspace/src/accounts/contacts
+            UV_PROJECT_ENVIRONMENT=/ci-cache/venvs/contacts \
+              uv run --frozen pylint --rcfile=../../../.pylintrc *.py
+            UV_PROJECT_ENVIRONMENT=/ci-cache/venvs/contacts \
+              COVERAGE_FILE=/ci-cache/coverage/contacts \
+              uv run --frozen pytest -v -p no:warnings -o cache_dir=/ci-cache/pytest/contacts --cov=./ tests/
+          ) > /tmp/test-contacts.log 2>&1 &
+          py_pids+=($!)
+          py_names+=("contacts")
+        fi
+
+        if [[ "${RUN_PY_USERSERVICE}" -eq 1 ]]; then
+          (
+            echo "[userservice] Running pylint and pytest..."
+            cd /workspace/src/accounts/userservice
+            UV_PROJECT_ENVIRONMENT=/ci-cache/venvs/userservice \
+              uv run --frozen pylint --rcfile=../../../.pylintrc *.py
+            UV_PROJECT_ENVIRONMENT=/ci-cache/venvs/userservice \
+              COVERAGE_FILE=/ci-cache/coverage/userservice \
+              uv run --frozen pytest -v -p no:warnings -o cache_dir=/ci-cache/pytest/userservice --cov=./ tests/
+          ) > /tmp/test-userservice.log 2>&1 &
+          py_pids+=($!)
+          py_names+=("userservice")
+        fi
+
+        py_failed=0
+        for i in "${!py_pids[@]}"; do
+          name="${py_names[$i]}"
+          rc=0
+          wait "${py_pids[$i]}" || rc=$?
+          echo "=== Python tests: ${name} (exit ${rc}) ==="
+          cat "/tmp/test-${name}.log"
+          if [[ "${rc}" -ne 0 ]]; then
+            py_failed=1
+          fi
+        done
+        return "${py_failed}"
+      }
+
+      run_java_tests() {
+        set -euo pipefail
+        mkdir -p /ci-cache/.m2/repository
+        if [[ -f /ci-cache/.m2/maven-wrapper.jar && ! -f /workspace/.mvn/wrapper/maven-wrapper.jar ]]; then
+          cp /ci-cache/.m2/maven-wrapper.jar /workspace/.mvn/wrapper/maven-wrapper.jar
+        fi
+
+        modules=()
+        [[ "${RUN_JAVA_BALANCEREADER}" -eq 1 ]] && modules+=("src/ledger/balancereader")
+        [[ "${RUN_JAVA_LEDGERWRITER}" -eq 1 ]] && modules+=("src/ledger/ledgerwriter")
+        [[ "${RUN_JAVA_TRANSACTIONHISTORY}" -eq 1 ]] && modules+=("src/ledger/transactionhistory")
+
+        module_list=$(IFS=,; echo "${modules[*]}")
+        echo "Running Java checkstyle, unit tests, and JaCoCo coverage for: ${module_list}"
+        ./mvnw --batch-mode --no-transfer-progress -T 1C -pl "${module_list}" checkstyle:check test jacoco:report
+
+        if [[ -f /workspace/.mvn/wrapper/maven-wrapper.jar ]]; then
+          cp /workspace/.mvn/wrapper/maven-wrapper.jar /ci-cache/.m2/maven-wrapper.jar
+        fi
+
+        for m in "${modules[@]}"; do
+          if [[ -f "${m}/target/site/jacoco/jacoco.csv" ]]; then
+            echo "Coverage for ${m}:"
+            awk -F, \
+              '{ instructions += $4 + $5; covered += $5 } END \
+              { if (instructions > 0) { print covered, "/", instructions, "instructions covered (", int(100*covered/instructions), "%)" } }' \
+              "${m}/target/site/jacoco/jacoco.csv"
+          fi
+        done
+      }
+
+      PY_PID=""
+      JAVA_PID=""
+      if [[ "${RUN_ANY_PY}" -eq 1 ]]; then
+        run_python_tests &
+        PY_PID=$!
+      fi
+      if [[ "${RUN_ANY_JAVA}" -eq 1 ]]; then
+        run_java_tests &
+        JAVA_PID=$!
+      fi
+
+      FAILED=0
+      if [[ -n "${PY_PID}" ]]; then
+        wait "${PY_PID}" || FAILED=1
+      fi
+      if [[ -n "${JAVA_PID}" ]]; then
+        wait "${JAVA_PID}" || FAILED=1
+      fi
+      exit "${FAILED}"
+    timeout: 900s
+
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
+    id: build-and-push-images
+    waitFor: ['run-unit-tests']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_E2E}" -eq 0 ]]; then
+        echo "No runtime code or manifest changes detected; skipping image build."
+        exit 0
+      fi
+
+      mkdir -p /ci-cache/.m2/repository
+      if [[ -f /ci-cache/.m2/maven-wrapper.jar && ! -f /workspace/.mvn/wrapper/maven-wrapper.jar ]]; then
+        cp /ci-cache/.m2/maven-wrapper.jar /workspace/.mvn/wrapper/maven-wrapper.jar
+      fi
+      # Ensure Maven wrapper jar and distribution are ready before concurrent Jib builds
+      if [[ ! -f /workspace/.mvn/wrapper/maven-wrapper.jar || ! -d /ci-cache/.m2/wrapper/dists ]]; then
+        ./mvnw --version --batch-mode
+        if [[ -f /workspace/.mvn/wrapper/maven-wrapper.jar ]]; then
+          cp /workspace/.mvn/wrapper/maven-wrapper.jar /ci-cache/.m2/maven-wrapper.jar
+        fi
+      fi
+
+      TAG="pr-${PR_NUMBER:-manual}-${SHORT_SHA:-${BUILD_ID:0:8}}"
+      skaffold build \
+        --file-output=/ci-cache/artifacts.json \
+        --default-repo="${CONTAINER_REGISTRY}" \
+        --cache-file="/ci-cache/${CACHE}" \
+        --profile=development \
+        --tag="${TAG}" \
+        --build-concurrency=0
+    env:
+      - "PR_NUMBER=$_PR_NUMBER"
+      - "SHORT_SHA=$SHORT_SHA"
+      - "BUILD_ID=$BUILD_ID"
+    timeout: 900s
+
+  - name: gcr.io/k8s-skaffold/skaffold:v2.26.0
+    id: deploy-verify-and-cleanup
+    waitFor: ['check-licenses', 'build-and-push-images']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_E2E}" -eq 0 ]]; then
+        echo "No runtime code or manifest changes detected; skipping GKE deploy and Cypress E2E."
+        exit 0
+      fi
+
+      set -x
+      if [[ "${NAMESPACE}" == "pr" ]]; then
+        NAMESPACE="pr-manual-${BUILD_ID:0:8}"
+      fi
+      SA="gke-workload-development@${PROJECT_ID}.iam.gserviceaccount.com"
+      MEMBER="serviceAccount:${PROJECT_ID}.svc.id.goog[${NAMESPACE}/bank-of-anthos]"
+
+      # Pre-pull e2e-tests image in the background while deploying to GKE
+      E2E_IMAGE=$(python3 -c '
+      import json
+      with open("/ci-cache/artifacts.json") as f:
+          for b in json.load(f).get("builds", []):
+              if b.get("imageName") == "e2e-tests":
+                  print(b["tag"])
+                  break
+      ')
+      PULL_PID=""
+      if [[ -n "${E2E_IMAGE}" ]]; then
+        echo "Pre-pulling e2e-tests image in background: ${E2E_IMAGE}"
+        docker pull -q "${E2E_IMAGE}" &
+        PULL_PID=$!
+      fi
+
+      cleanup() {
+        set +e
+        skaffold delete --namespace="${NAMESPACE}" --profile=development || true
+        kubectl delete namespace "${NAMESPACE}" --ignore-not-found=true --wait=false || true
+        gcloud iam service-accounts remove-iam-policy-binding "${SA}" \
+          --role="roles/iam.workloadIdentityUser" \
+          --member="${MEMBER}" --quiet || true
+
+        # Sweep orphaned pr* namespaces older than 24h (e.g. cancelled or timed-out builds)
+        cutoff=$(date -u -d '24 hours ago' +%s 2>/dev/null || echo "")
+        if [[ -n "${cutoff}" ]]; then
+          for row in $(kubectl get ns -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.creationTimestamp}{"\n"}{end}' 2>/dev/null | grep -E '^pr([0-9]+|-manual-[^|]+)?\|' || true); do
+            ns="${row%%|*}"
+            ts="${row#*|}"
+            created=$(date -u -d "${ts}" +%s 2>/dev/null || echo "")
+            if [[ -n "${created}" && "${created}" -lt "${cutoff}" ]]; then
+              kubectl delete namespace "${ns}" --ignore-not-found=true --wait=false || true
+              gcloud iam service-accounts remove-iam-policy-binding "${SA}" \
+                --role="roles/iam.workloadIdentityUser" \
+                --member="serviceAccount:${PROJECT_ID}.svc.id.goog[${ns}/bank-of-anthos]" \
+                --quiet || true
+            fi
+          done
+        fi
+      }
+      trap cleanup EXIT
+
+      gcloud iam service-accounts add-iam-policy-binding "${SA}" \
+        --role="roles/iam.workloadIdentityUser" \
+        --member="${MEMBER}" --quiet
+
+      gcloud container fleet memberships get-credentials development-membership
+      kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+      skaffold deploy --namespace="${NAMESPACE}" --build-artifacts=/ci-cache/artifacts.json --assume-yes --profile=development --iterative-status-check=false
+
+      FRONTEND_IP=""
+      FRONTEND_READY=0
+      for i in $(seq 1 90); do
+        FRONTEND_IP=$(kubectl get service frontend --namespace "${NAMESPACE}" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        if [[ -n "${FRONTEND_IP}" ]] && python3 -c "import urllib.request; urllib.request.urlopen('http://${FRONTEND_IP}/ready', timeout=5)" > /dev/null 2>&1; then
+          echo "Frontend LoadBalancer is reachable at http://${FRONTEND_IP}"
+          FRONTEND_READY=1
+          break
+        fi
+        echo "Waiting for frontend LoadBalancer to become reachable (attempt ${i}/90)..."
+        sleep 2
+      done
+      if [[ "${FRONTEND_READY}" -ne 1 ]]; then
+        echo "ERROR: Timed out waiting for frontend LoadBalancer /ready (IP: ${FRONTEND_IP:-none})."
         exit 1
       fi
-    timeout: 120s
-  - name: gcr.io/cloud-builders/gcloud # get skaffold build cache
-    id: download-skaffold-cache
-    args: ['storage', 'cp', $_CACHE_URI, '/workspace/cache']
-    timeout: 120s
-  - name: gcr.io/k8s-skaffold/skaffold:v2.17.0
-    id: build-and-push-images
-    script: | 
-      MAVEN_USER_HOME=$MAVEN_USER_HOME ./mvnw jib:_skaffold-fail-if-jib-out-of-date -Djib.requiredVersion=1.4.0 --projects src/ledger/balancereader --also-make jib:_skaffold-files-v2 --quiet --batch-mode
-      MAVEN_USER_HOME=$MAVEN_USER_HOME skaffold build --file-output=/workspace/artifacts.json --default-repo=$CONTAINER_REGISTRY --cache-file=/workspace/$CACHE --profile=development
-    #args: ['skaffold', 'build', '--file-output=/workspace/artifacts.json', '--default-repo=$_CONTAINER_REGISTRY', '--cache-file=/workspace/$_CACHE', '--profile=development'] # set _CACHE to anything other than "cache" e.g. "no-cache" to reset skaffold cache
-  - name: gcr.io/cloud-builders/gcloud # upload skaffold build cache
-    id: upload-skaffold-cache
-    args: ['storage', 'cp', '/workspace/$_CACHE',  $_CACHE_URI]
-    timeout: 120s
-  - name: gcr.io/k8s-skaffold/skaffold:v2.17.0
-    id: run-tests
-    script: |
-      #!/bin/bash
-      set -x
-      apt-get update && apt-get -y install python3-venv && python3 -m venv $HOME/venv-python-tests && . $HOME/venv-python-tests/bin/activate
-      skaffold test --build-artifacts=/workspace/artifacts.json --assume-yes --profile=development
-  - name: gcr.io/cloud-builders/gcloud
-    id: set-policy-binding-for-ksa
-    args: ['iam', 'service-accounts', 'add-iam-policy-binding', 'gke-workload-development@$PROJECT_ID.iam.gserviceaccount.com', '--role=roles/iam.workloadIdentityUser', '--member=serviceAccount:$PROJECT_ID.svc.id.goog[pr$_PR_NUMBER/bank-of-anthos]']
-  - name: gcr.io/k8s-skaffold/skaffold:v2.17.0
-    id: deploy-to-pr-namespace
-    script: |
-      #!/bin/bash
-      set -x
-      gcloud container fleet memberships get-credentials development-membership
-      kubectl create namespace $NAMESPACE
-      skaffold deploy --namespace=$NAMESPACE --build-artifacts=/workspace/artifacts.json --assume-yes --profile=development --iterative-status-check=false
-  - name: gcr.io/k8s-skaffold/skaffold:v2.17.0
-    id: run-e2e-tests
-    script: |
-      #!/bin/bash
-      set -x
-      cat <<EOT >> .env
-      CYPRESS_baseUrl=http://$(kubectl get service frontend --namespace $NAMESPACE -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-      ROLLOUT=$ROLLOUT
+
+      if [[ -n "${PULL_PID}" ]]; then
+        wait "${PULL_PID}" || true
+      fi
+
+      cat <<EOT > /ci-cache/e2e.env
+      CYPRESS_baseUrl=http://${FRONTEND_IP}
+      ROLLOUT=${ROLLOUT}
+      ARTIFACTS_BUCKET_NAME=${CACHE_URI%/*}
       EOT
-      cat .env
-      skaffold verify --build-artifacts=/workspace/artifacts.json --profile=development -m frontend --env-file=.env
+      cat /ci-cache/e2e.env
+      skaffold verify --build-artifacts=/ci-cache/artifacts.json --profile=development -m frontend --env-file=/ci-cache/e2e.env
     env:
+      - "PROJECT_ID=$PROJECT_ID"
+      - "BUILD_ID=$BUILD_ID"
       - "ROLLOUT=pr$_PR_NUMBER/$SHORT_SHA"
-      - "ARTIFACTS_BUCKET_NAME=$_CACHE_URI"
-  - name: gcr.io/k8s-skaffold/skaffold:v2.17.0
-    id: delete-environment
+    timeout: 900s
+
+  - name: gcr.io/cloud-builders/gcloud
+    id: upload-caches
+    waitFor: ['deploy-verify-and-cleanup']
+    volumes:
+      - name: ci-cache
+        path: /ci-cache
     script: |
       #!/bin/bash
-      set -x
-      skaffold delete --namespace=$NAMESPACE --profile=development
+      set -euo pipefail
+      source /ci-cache/changes.env
+
+      if [[ "${RUN_E2E}" -eq 0 && "${RUN_ANY_TESTS}" -eq 0 ]]; then
+        exit 0
+      fi
+
+      CACHE_BUCKET="${CACHE_URI%/*}"
+      M2_CACHE_EXACT=0
+      UV_CACHE_EXACT=0
+      [[ -f /ci-cache/m2-cache-exact ]] && M2_CACHE_EXACT=$(cat /ci-cache/m2-cache-exact)
+      [[ -f /ci-cache/uv-cache-exact ]] && UV_CACHE_EXACT=$(cat /ci-cache/uv-cache-exact)
+
+      pids=()
+
+      if [[ "${RUN_E2E}" -eq 1 && -f "/ci-cache/${CACHE}" ]]; then
+        OLD_SHA=""
+        [[ -f /ci-cache/skaffold-cache.sha256 ]] && OLD_SHA=$(cat /ci-cache/skaffold-cache.sha256)
+        NEW_SHA=$(sha256sum "/ci-cache/${CACHE}" | awk '{print $1}')
+        if [[ "${OLD_SHA}" != "${NEW_SHA}" ]]; then
+          (
+            echo "Uploading updated Skaffold cache..."
+            gcloud storage cp "/ci-cache/${CACHE}" "${CACHE_URI}" || echo "WARNING: Skaffold cache upload failed (non-fatal)"
+          ) &
+          pids+=($!)
+        else
+          echo "Skaffold cache unchanged; skipping upload."
+        fi
+      fi
+
+      # Never overwrite shared dependency caches from unmerged PRs that modify pom.xml/uv.lock;
+      # only populate content-addressed caches when dependency manifests match the base branch.
+      if [[ "${UPDATE_M2_CACHE}" -eq 0 && "${M2_CACHE_EXACT}" -eq 0 && -d /ci-cache/.m2/repository && -n "$(ls -A /ci-cache/.m2/repository 2>/dev/null)" ]]; then
+        (
+          echo "Archiving and uploading content-addressed Maven cache (${M2_HASH})..."
+          tar -czf /tmp/m2-cache.tar.gz -C /ci-cache/.m2 .
+          gcloud storage cp --if-generation-match=0 /tmp/m2-cache.tar.gz "${CACHE_BUCKET}/m2/m2-cache-${M2_HASH}.tar.gz" || echo "INFO: Maven cache ${M2_HASH} already populated or upload skipped (non-fatal)"
+          gcloud storage cp /tmp/m2-cache.tar.gz "${CACHE_BUCKET}/m2/m2-cache-default.tar.gz" || echo "WARNING: Maven default cache update failed (non-fatal)"
+          rm -f /tmp/m2-cache.tar.gz
+        ) &
+        pids+=($!)
+      fi
+
+      if [[ "${UPDATE_UV_CACHE}" -eq 0 && "${UV_CACHE_EXACT}" -eq 0 && -d /ci-cache/uv-cache && -n "$(ls -A /ci-cache/uv-cache 2>/dev/null)" ]]; then
+        (
+          echo "Archiving and uploading content-addressed uv wheel cache (${UV_HASH})..."
+          tar -czf /tmp/uv-cache.tar.gz -C /ci-cache uv-cache
+          gcloud storage cp --if-generation-match=0 /tmp/uv-cache.tar.gz "${CACHE_BUCKET}/uv/uv-cache-${UV_HASH}.tar.gz" || echo "INFO: uv cache ${UV_HASH} already populated or upload skipped (non-fatal)"
+          gcloud storage cp /tmp/uv-cache.tar.gz "${CACHE_BUCKET}/uv/uv-cache-default.tar.gz" || echo "WARNING: uv default cache update failed (non-fatal)"
+          rm -f /tmp/uv-cache.tar.gz
+        ) &
+        pids+=($!)
+      fi
+
+      for pid in "${pids[@]}"; do
+        wait "${pid}"
+      done
+    timeout: 300s
+
 options:
   logging: CLOUD_LOGGING_ONLY
   env:
     - "NAMESPACE=pr$_PR_NUMBER"
-    - "GOPATH=/workspace/go"
-    - "MAVEN_USER_HOME=/workspace/.m2"
-    - "CONTAINER_REGISTRY=$_CONTAINER_REGISTRY"
+    - "CACHE_URI=$_CACHE_URI"
     - "CACHE=$_CACHE"
+    - "CONTAINER_REGISTRY=$_CONTAINER_REGISTRY"
+    - "MAVEN_USER_HOME=/ci-cache/.m2"
+    - "MAVEN_OPTS=-Dmaven.repo.local=/ci-cache/.m2/repository -Duser.home=/ci-cache -Daether.syncContext.named.factory=file-lock"
+    - "UV_CACHE_DIR=/ci-cache/uv-cache"
+    - "UV_PYTHON_INSTALL_DIR=/ci-cache/uv-python"
+    - "UV_LINK_MODE=copy"
+    - "DOCKER_BUILDKIT=1"
+    - "SKAFFOLD_UPDATE_CHECK=false"
   machineType: 'E2_HIGHCPU_8'
 tags:
   - pr$_PR_NUMBER

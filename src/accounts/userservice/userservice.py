@@ -17,11 +17,14 @@ Userservice manages user account creation, user login, and related tasks
 """
 
 import atexit
+from collections import defaultdict, deque
 from datetime import datetime, timedelta
 import logging
 import os
 import sys
 import re
+import threading
+import time
 
 import bcrypt
 import jwt
@@ -39,6 +42,54 @@ from opentelemetry.instrumentation.flask import FlaskInstrumentor
 
 from db import UserDb
 
+
+class _SlidingWindowLimiter:
+    """Thread-safe in-memory sliding window rate limiter."""
+
+    def __init__(self, max_attempts, window_secs):
+        self._max_attempts = max_attempts
+        self._window_secs = window_secs
+        self._lock = threading.Lock()
+        self._events = defaultdict(deque)
+
+    def _prune(self, key, now):
+        timestamps = self._events[key]
+        while timestamps and now - timestamps[0] >= self._window_secs:
+            timestamps.popleft()
+        return timestamps
+
+    def is_limited(self, key, record=False):
+        """Check if key has reached max_attempts within the window."""
+        now = time.monotonic()
+        with self._lock:
+            timestamps = self._prune(key, now)
+            if len(timestamps) >= self._max_attempts:
+                return True
+            if record:
+                timestamps.append(now)
+            return False
+
+    def record(self, key):
+        """Record an event for key."""
+        now = time.monotonic()
+        with self._lock:
+            timestamps = self._prune(key, now)
+            timestamps.append(now)
+
+    def clear(self, key):
+        """Clear recorded events for key."""
+        with self._lock:
+            self._events.pop(key, None)
+
+
+def _get_client_ip():
+    """Return the client IP address, honoring X-Forwarded-For if set."""
+    forwarded_for = request.headers.get('X-Forwarded-For', '')
+    if forwarded_for:
+        return forwarded_for.split(',')[0].strip()
+    return request.remote_addr or 'unknown'
+
+
 def create_app():
     """Flask application factory to create instances
     of the Userservice Flask App
@@ -48,6 +99,17 @@ def create_app():
     # Disabling unused-variable for lines with route decorated functions
     # as pylint thinks they are unused
     # pylint: disable=unused-variable
+
+    # Rate-limiting state (sliding window)
+    login_limiter = _SlidingWindowLimiter(
+        int(os.environ.get('LOGIN_RATE_LIMIT_MAX_ATTEMPTS', '10')),
+        int(os.environ.get('LOGIN_RATE_LIMIT_WINDOW_SECONDS', '60')),
+    )
+    signup_limiter = _SlidingWindowLimiter(
+        int(os.environ.get('SIGNUP_RATE_LIMIT_MAX_ATTEMPTS', '30')),
+        int(os.environ.get('SIGNUP_RATE_LIMIT_WINDOW_SECONDS', '60')),
+    )
+    dummy_password_hash = bcrypt.hashpw(b'dummy-password', bcrypt.gensalt())
 
     @app.route('/version', methods=['GET'])
     def version():
@@ -84,13 +146,19 @@ def create_app():
         - zip
         - ssn
         """
+        client_ip = _get_client_ip()
+        if signup_limiter.is_limited(client_ip, record=True):
+            app.logger.warning("Rate limit exceeded on /users for IP %s.", client_ip)
+            return 'too many requests', 429
+
         try:
             app.logger.debug('Sanitizing input.')
             req = {k: bleach.clean(v) for k, v in request.form.items()}
             __validate_new_user(req)
             # Check if user already exists
             if users_db.get_user(req['username']) is not None:
-                raise NameError('user {} already exists'.format(req['username']))
+                app.logger.warning("Signup attempt for existing username.")
+                raise UserWarning('unable to create user')
 
             # Create password hash with salt
             app.logger.debug("Creating password hash.")
@@ -159,7 +227,7 @@ def create_app():
         if not req['password'] == req['password-repeat']:
             raise UserWarning('passwords do not match')
 
-    @app.route('/login', methods=['GET'])
+    @app.route('/login', methods=['POST'])
     def login():
         """Login a user and return a JWT token
 
@@ -167,25 +235,38 @@ def create_app():
 
         token expiry time determined by environment variable
 
-        request fields:
+        request fields (form or JSON body):
         - username
         - password
         """
         app.logger.debug('Sanitizing login input.')
-        username = bleach.clean(request.args.get('username'))
-        password = bleach.clean(request.args.get('password'))
+        body = request.get_json(silent=True) if request.is_json else request.form
+        if not body:
+            return 'invalid username or password', 401
+        username = bleach.clean(body.get('username', ''))
+        password = bleach.clean(body.get('password', ''))
+        client_ip = _get_client_ip()
+
+        if (login_limiter.is_limited(f'ip:{client_ip}') or
+                login_limiter.is_limited(f'user:{username}')):
+            app.logger.warning('Login rate limit exceeded for IP %s.', client_ip)
+            return 'too many login attempts', 429
 
         # Get user data
         try:
             app.logger.debug('Getting the user data.')
             user = users_db.get_user(username)
             if user is None:
-                raise LookupError('user {} does not exist'.format(username))
+                # Run bcrypt against a dummy hash to avoid timing-based enumeration
+                bcrypt.checkpw(password.encode('utf-8'), dummy_password_hash)
+                raise PermissionError('invalid username or password')
 
             # Validate the password
             app.logger.debug('Validating the password.')
             if not bcrypt.checkpw(password.encode('utf-8'), user['passhash']):
-                raise PermissionError('invalid login')
+                raise PermissionError('invalid username or password')
+
+            login_limiter.clear(f'user:{username}')
 
             full_name = '{} {}'.format(user['firstname'], user['lastname'])
             exp_time = datetime.utcnow() + timedelta(seconds=app.config['EXPIRY_SECONDS'])
@@ -201,11 +282,10 @@ def create_app():
             app.logger.info('Login Successful.')
             return jsonify({'token': token}), 200
 
-        except LookupError as err:
-            app.logger.error('Error logging in: %s', str(err))
-            return str(err), 404
         except PermissionError as err:
-            app.logger.error('Error logging in: %s', str(err))
+            login_limiter.record(f'ip:{client_ip}')
+            login_limiter.record(f'user:{username}')
+            app.logger.warning('Failed login attempt from IP %s.', client_ip)
             return str(err), 401
         except SQLAlchemyError as err:
             app.logger.error('Error logging in: %s', str(err))

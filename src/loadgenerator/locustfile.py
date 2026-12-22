@@ -20,6 +20,7 @@ Exercises the frontend endpoints for the system
 
 import json
 import logging
+import re
 from string import ascii_letters, digits
 from random import randint, random, choice
 
@@ -113,11 +114,20 @@ class AllTasks(SequentialTaskSet):
         """
         set of tasks to run after obtaining an auth token
         """
+        def _extract_csrf_token(self, html):
+            match = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+            if match:
+                self.csrf_token = match.group(1)
+
         def on_start(self):
             """
-            on start, deposit a large balance into each account
+            on start, fetch CSRF token and deposit a large balance into each account
             to ensure all payments are covered
             """
+            self.csrf_token = ""
+            resp = self.client.get("/home")
+            if resp.ok:
+                self._extract_csrf_token(resp.text)
             self.deposit(1000000)
 
         @task(10)
@@ -151,7 +161,8 @@ class AllTasks(SequentialTaskSet):
                 amount = random() * 1000
             transaction = {"account_num": choice(TRANSACTION_ACCT_LIST),
                            "amount": amount,
-                           "uuid": generate_username()}
+                           "uuid": generate_username(),
+                           "csrf_token": self.csrf_token}
             with self.client.post("/payment",
                                   data=transaction,
                                   catch_response=True) as response:
@@ -169,7 +180,8 @@ class AllTasks(SequentialTaskSet):
                          "routing_num":"111111111"}
             transaction = {"account": json.dumps(acct_info),
                            "amount": amount,
-                           "uuid": generate_username()}
+                           "uuid": generate_username(),
+                           "csrf_token": self.csrf_token}
             with self.client.post("/deposit",
                                   data=transaction,
                                   catch_response=True) as response:
@@ -187,6 +199,7 @@ class AllTasks(SequentialTaskSet):
                                   catch_response=True) as response:
                 for r_hist in response.history:
                     if r_hist.cookies.get('token') is not None:
+                        self._extract_csrf_token(response.text)
                         response.success()
                         return
                 response.failure("login failed")

@@ -290,6 +290,7 @@ limitations under the License.
                 </div>
 
               <input type="hidden" id="deposit-uuid" name="uuid">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             </form>
           </div>
         </div>
@@ -366,6 +367,7 @@ limitations under the License.
               </div>
 
             <input type="hidden" id="payment-uuid" name="uuid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             </form>
           </div>
         </div>

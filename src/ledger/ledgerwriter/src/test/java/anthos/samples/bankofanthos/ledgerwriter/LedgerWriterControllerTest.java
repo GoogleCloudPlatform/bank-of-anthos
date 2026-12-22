@@ -32,9 +32,9 @@ import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.micrometer.core.instrument.Clock;
-import io.micrometer.core.lang.Nullable;
 import io.micrometer.stackdriver.StackdriverConfig;
 import io.micrometer.stackdriver.StackdriverMeterRegistry;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -402,5 +402,32 @@ class LedgerWriterControllerTest {
                 EXCEPTION_MESSAGE_DUPLICATE_TRANSACTION,
                 duplicateResult.getBody());
         assertEquals(HttpStatus.BAD_REQUEST, duplicateResult.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("When transactions without a UUID are sent, " +
+            "they are not treated as duplicates of each other")
+    void addTransactionWithoutUuidIsNotDuplicate() {
+        // Given a client that omits the optional uuid field, so that
+        // getRequestUuid() returns the empty string like the entity does
+        when(transaction.getFromRoutingNum()).thenReturn(NON_LOCAL_ROUTING_NUM);
+        when(transaction.getRequestUuid()).thenReturn("");
+
+        // When
+        final ResponseEntity firstResult =
+                ledgerWriterController.addTransaction(
+                        BEARER_TOKEN, transaction);
+        final ResponseEntity secondResult =
+                ledgerWriterController.addTransaction(
+                        BEARER_TOKEN, transaction);
+
+        // Then
+        assertNotNull(firstResult);
+        assertEquals(HttpStatus.CREATED, firstResult.getStatusCode());
+
+        assertNotNull(secondResult);
+        assertEquals(ledgerWriterController.READINESS_CODE,
+                secondResult.getBody());
+        assertEquals(HttpStatus.CREATED, secondResult.getStatusCode());
     }
 }

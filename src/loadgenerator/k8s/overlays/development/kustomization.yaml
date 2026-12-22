@@ -18,3 +18,17 @@ resources:
   - ../../base
 components:
   - ../../../../components/development
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: loadgenerator
+      spec:
+        template:
+          spec:
+            containers:
+              - name: loadgenerator
+                env:
+                  - name: USERS
+                    value: "2"
