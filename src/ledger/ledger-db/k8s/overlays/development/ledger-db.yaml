@@ -28,6 +28,11 @@ spec:
         app: ledger-db
     spec:
       serviceAccountName: default
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
       containers:
         - name: postgres
           image: ledger-db
@@ -47,10 +52,18 @@ spec:
             limits:
               cpu: 250m
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - all
+            privileged: false
           volumeMounts:
             - name: postgresdb
+              # Mount at /var/lib/postgresql without subPath so the postgres
+              # entrypoint creates its default PGDATA subdirectory owned by
+              # UID 70 (writable via fsGroup: 70) and initdb can chmod it 0700.
               mountPath: /var/lib/postgresql
-              subPath: postgres
       volumes:
         - name: postgresdb
           emptyDir: {}

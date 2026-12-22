@@ -98,10 +98,20 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - all
+            privileged: false
           volumeMounts:
             - mountPath: /var/lib/postgresql
               name: postgresdb
-              subPath: postgres
+      securityContext:
+        fsGroup: 70
+        runAsGroup: 70
+        runAsNonRoot: true
+        runAsUser: 70
       serviceAccount: bank-of-anthos
       serviceAccountName: default
       volumes:
