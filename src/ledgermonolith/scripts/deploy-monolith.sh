@@ -62,7 +62,7 @@ gcloud compute instances create ledgermonolith-service \
     --zone $ZONE \
     --network ${NETWORK=default} \
     --subnet ${SUBNET=default} \
-    --image-family=debian-10 \
+    --image-family=debian-12 \
     --image-project=debian-cloud \
     --machine-type=e2-medium \
     --scopes cloud-platform,storage-ro \

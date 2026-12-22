@@ -226,7 +226,7 @@ Cluster: boa-2, Pod: frontend-74675b56f-2ln5w, Zone: europe-west3-a
 > `curl` command from inside that VM.
 > ```sh
 > gcloud compute instances create europe-instance \
->    --image-family=debian-9 \
+>    --image-family=debian-12 \
 >    --image-project=debian-cloud \
 >    --network=default \
 >    --subnet=default \

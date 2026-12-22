@@ -91,17 +91,20 @@ function install_service() {
     return
   fi
 
-  # Install Java 17
-  wget --no-verbose https://download.java.net/java/GA/jdk17.0.1/2a2082e5a09d4267845be086888add4f/12/GPL/openjdk-17.0.1_linux-x64_bin.tar.gz
-  tar xf openjdk-*.tar.gz -C /opt
+  # Install Java 21
+  wget --no-verbose https://download.java.net/java/GA/jdk21.0.1/415e3f918a1f4062a0074a2794853d0d/12/GPL/openjdk-21.0.1_linux-x64_bin.tar.gz
+  tar xf openjdk-21.0.1_linux-x64_bin.tar.gz -C /opt
+  rm -f openjdk-21.0.1_linux-x64_bin.tar.gz
 
   # Install gcloud if not already installed
-  gcloud --version >/dev/null
+  gcloud --version >/dev/null 2>&1
   if [ ${?} -ne 0 ]; then
     # Copied from https://cloud.google.com/sdk/docs/downloads-apt-get
-    echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" >>/etc/apt/sources.list.d/google-cloud-sdk.list
+    install -d -m 0755 /usr/share/keyrings
     apt-install apt-transport-https ca-certificates gnupg
-    curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key --keyring /usr/share/keyrings/cloud.google.gpg add -
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor --yes -o /usr/share/keyrings/cloud.google.gpg
+    echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" >/etc/apt/sources.list.d/google-cloud-sdk.list
+    apt-get -qq update </dev/null >/dev/null
     apt-install google-cloud-sdk
     gcloud services enable compute
   fi
@@ -113,7 +116,7 @@ function install_service() {
   cat <<EOF >${MONOLITH_DIR}/ledgermonolith-service.sh
 #!/bin/bash
 source <(sed -E -n 's/[^#]+/export &/ p' ${MONOLITH_DIR}/${APP_ENV})
-export JAVA_HOME=/opt/jdk-17.0.1
+export JAVA_HOME=/opt/jdk-21.0.1
 export PATH=\$JAVA_HOME/bin:\$PATH
 java -jar ${MONOLITH_DIR}/${APP_JAR} > ${MONOLITH_LOG}
 EOF
@@ -180,8 +183,10 @@ fi
 source <(sed -E -n 's/[^#]+/export &/ p' ${MONOLITH_DIR}/${APP_ENV})
 
 # Add postgresql.org repo
-sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-curl https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add -
+. /etc/os-release
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/keyrings/postgresql.asc
+echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list
 
 # Update apt packages and retry if needed
 apt-get -qq update </dev/null >/dev/null
@@ -191,7 +196,7 @@ while [ ${?} -ne 0 ]; do
 done
 
 # Install common dependencies from apt
-POSTGRES_VERSION=${POSTGRES_VERSION:-14}
+POSTGRES_VERSION=${POSTGRES_VERSION:-18}
 apt-install postgresql-client-${POSTGRES_VERSION} wget
 
 COMPONENT_METADATA_VALUE=$(curl --fail --show-error --silent "http://metadata/computeMetadata/v1/instance/attributes/install-component" -H "Metadata-Flavor: Google")
