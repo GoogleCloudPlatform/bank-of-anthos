@@ -1,125 +1,145 @@
 # Releasing Bank of Anthos
 
-This document describes how maintainers can tag and push a new release of Bank of Anthos.
+This document describes how maintainers build, test, tag, and publish a new release of Bank of Anthos.
 
-## Prerequisites for tagging a release
+## Prerequisites for cutting a release
 
-### General prerequisites (Required for all releases)
+### General prerequisites (required for all releases)
 
-1. **Verify user journeys**: Manually test the latest main commit by verifying the user journeys below:
+1. **Confirm `main` is green**: Verify the latest commit on `main` has passing CI checks. Core UI user journeys (account creation, login and invalid-credential handling, deposits, transfers, redirects, and invalid input handling) are covered automatically by Cypress E2E tests in PR CI.
 
-   - User can deploy Bank of Anthos on a new GCP project/GKE cluster following README instructions.
-   - User can deploy Bank of Anthos on a GKE cluster with the latest Anthos Service Mesh enabled, by deploying `extras/istio/` on top of the kubernetes manifests.
-   - User can see Java app-level metrics by creating the Cloud Monitoring dashboard in the `extras/metrics-dashboard/` directory.
-   - User can see traces in Cloud Trace.
-   - User can toggle `ENABLE_METRICS=false` and `ENABLE_TRACING=false` to turn off metrics and trace export to Cloud Operations.
-   - User can create an account and see expected home page.
-   - User is blocked from signing in with bad credentials.
-   - User can create account and see zero balance.
-   - User can deposit funds, see balance update, see transaction history, see new contact show up.
-   - User can transfer funds, see balance update, see transaction in history, see new contact show up.
-   - User is blocked from sending invalid data.
-   - User is redirected from `/home` to `/login` when not authenticated.
-   - User is redirected from `/login` and `/signup` to `/home` when already authenticated.
+2. **Verify non-automated user journeys** (when relevant code or manifests changed):
 
-2. **Choose the next release tag**: Choose the logical [next release tag](https://github.com/GoogleCloudPlatform/bank-of-anthos/releases), using [semantic versioning](https://semver.org/): `vX.Y.Z`.
+   - Deploy Bank of Anthos on a new GCP project/GKE cluster following the [README](/README.md) instructions.
+   - Deploy Bank of Anthos on a GKE cluster with Cloud Service Mesh enabled by applying `extras/istio/` on top of `kubernetes-manifests/`.
+   - Confirm Java app-level metrics appear in the Cloud Monitoring dashboard in `extras/metrics-dashboard/`.
+   - Confirm traces appear in Cloud Trace.
+   - Confirm toggling `ENABLE_METRICS=false` and `ENABLE_TRACING=false` disables metrics and trace export.
 
-   If this release includes significant feature changes, update the minor version (`Y`). Otherwise, for bug-fix releases or standard quarterly release, update the patch version (`Z`).
+3. **Choose the next release tag**: Choose the logical [next release tag](https://github.com/GoogleCloudPlatform/bank-of-anthos/releases) using [semantic versioning](https://semver.org/): `vX.Y.Z`.
 
-### Local run prerequisites (Required only if running locally)
+   If the release includes significant feature changes, increment the minor version (`Y`). Otherwise, for bug-fix or routine releases, increment the patch version (`Z`).
 
-If you plan to run the release script locally rather than using the GitHub Actions workflow, you must also satisfy the following:
+### GitHub Actions prerequisites (Option A)
 
-3. Ensure that the following commands are in your `PATH`:
-   - `realpath` (found in the `coreutils` package)
-   - `skaffold`
+The **Manual Release Builder** workflow (`.github/workflows/make-release.yaml`) uses the following repository secrets:
+
+- **Google Cloud authentication** (required): Either `GCP_CREDENTIALS_JSON` (Service Account key JSON) or Workload Identity Federation (`GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`) with push access to `us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos`.
+- **`RELEASE_PAT`** (optional): A token for a CLA-covered maintainer or bot account with `contents: write` and `pull-requests: write`.
+  - When `RELEASE_PAT` is set, the workflow pushes `release/vX.Y.Z` and opens the release PR automatically.
+  - When `RELEASE_PAT` is **not** set, the workflow pushes `release/vX.Y.Z` (with the commit attributed to the triggering maintainer) and prints a pre-filled 1-click link and `gh pr create` command in the workflow summary so you can open the PR under your own GitHub account. Opening a PR via `GITHUB_TOKEN` makes `github-actions[bot]` the PR opener, which fails `cla/google` and gates Cloud Build (`/gcbrun`) and `pull_request` Actions workflows.
+
+### Local run prerequisites (Option B)
+
+If you run the release script locally instead of using GitHub Actions, ensure you also satisfy the following:
+
+1. Start from a clean, up-to-date `main` branch:
+
+   ```sh
+   git checkout main
+   git pull --ff-only origin main
+   ```
+
+2. Ensure the following tools are installed and in your `PATH`:
+   - `realpath` (from `coreutils`)
+   - `skaffold` (v2.26.0+)
+   - `kustomize` (or `kubectl`, used by `skaffold render`)
    - `gcloud`
+   - `docker`
+   - `python3`
+   - JDK 21 (required for Maven/Jib builds of the Java ledger services)
 
-4. Make sure that your local `gcloud` is authenticated:
+3. Authenticate `gcloud` and Docker to Artifact Registry:
 
    ```sh
    gcloud auth login
    gcloud auth configure-docker us-central1-docker.pkg.dev
    ```
 
-## Create and tag the new release
+## Build the release branch
 
-You can run this process either automatically via GitHub Actions (recommended) or manually from your local machine.
+You can build and push the release branch either via GitHub Actions (recommended) or from your local machine.
 
-### Option A: Trigger via GitHub Actions (Recommended)
+### Option A: Trigger via GitHub Actions (recommended)
 
-A manually triggered GitHub Actions workflow automates building the release, pushing the release branch, and opening the release Pull Request (the release tag is created on `main` automatically after the PR is merged).
+A manually triggered GitHub Actions workflow builds and pushes the release images, renders the manifests, and pushes the `release/vX.Y.Z` branch (the `vX.Y.Z` tag is created automatically on `main` after the PR merges).
 
-1. Go to your repository on GitHub.
-2. Navigate to the **Actions** tab.
-3. Select the **Manual Release Builder** workflow.
-4. Click the **Run workflow** dropdown, input the new version (e.g. `v0.6.0`), and run the workflow.
-5. Once the run completes, a release Pull Request will be opened automatically targeting `main`.
+1. Go to the repository on GitHub and open the **Actions** tab.
+2. Select the **Manual Release Builder** workflow.
+3. Click **Run workflow**, enter the new version (for example, `v0.6.12`), and start the run.
+4. Once the run completes:
+   - If `RELEASE_PAT` is configured, a release PR targeting `main` is opened automatically.
+   - Otherwise, open the workflow run summary and click the pre-filled **Create release PR** link (or run the printed `gh pr create` command).
 
 ### Option B: Run locally
 
-Run the `make-release.sh` script found inside the `docs/releasing` directory:
+Run `make-release.sh` from the repository root:
 
 ```sh
-# assuming you are inside the root path of the bank-of-anthos repository
 export NEW_VERSION=vX.Y.Z
 export REPO_PREFIX=us-central1-docker.pkg.dev/bank-of-anthos-ci/bank-of-anthos
 ./docs/releasing/make-release.sh
 ```
 
-This script does the following:
-1. Clears out the previous release in `kubernetes-manifests/`.
-2. Build, tag, and pushes release images in Artifact Registry using `skaffold build`.
-3. Renders new k8s manifests using `skaffold render`.
-4. Update version environment variables in k8s and TF manifests.
-5. Creates a new git release branch.
-6. Pushes the git release branch upstream.
+This script performs the following steps:
+
+1. Clears out the previous release manifests in `kubernetes-manifests/`.
+2. Builds, tags, and pushes all release images to Artifact Registry using `skaffold build`.
+3. Renders each service's standalone `k8s/overlays/development` manifest into `kubernetes-manifests/` using `skaffold render` (without duplicating database dependencies or shared ACM overlays/secrets).
+4. Assembles `kubernetes-manifests/config.yaml` from the shared ConfigMaps and public `ServiceAccount` (`bank-of-anthos`).
+5. Updates `VERSION` environment variables in `kubernetes-manifests/`, `sync_branch` in `iac/tf-anthos-gke/terraform.tfvars`, and DB image digests in `extras/backup/kubernetes-manifests/`.
+6. Validates the rendered manifests (checking image tags, license headers, `ServiceAccount`, and ensuring no `Secret/jwt-key` or duplicated DB manifests leaked in).
+7. Creates and pushes the `release/vX.Y.Z` branch upstream.
 
 ### Troubleshooting script failures
 
-In the event of any of the steps above failing you might have to revert the repository to its original state. Follow the steps below as required:
+If the script fails partway through, reset your local repository state before re-running:
+
 ```sh
-# delete the newly created release branch before re-running the script
 git checkout main
+git checkout -- kubernetes-manifests iac/tf-anthos-gke/terraform.tfvars extras/backup/kubernetes-manifests
 git branch -D release/$NEW_VERSION
 ```
 
-## Create the PR
+## Open and merge the release PR
 
-If you ran the release script locally, you now need to open the Pull Request. Find the new branch in the [list of branches](https://github.com/GoogleCloudPlatform/bank-of-anthos/branches) and create a pull request targeting `main` (the default branch).
+If you ran Option B locally (or Option A without `RELEASE_PAT`), open a pull request from `release/vX.Y.Z` targeting `main` (using the link from the workflow summary, the [branches page](https://github.com/GoogleCloudPlatform/bank-of-anthos/branches), or `gh pr create`).
 
-*(If you used the GitHub Actions workflow, the PR was created automatically).*
+Opening the PR as a CLA-covered maintainer triggers all required checks automatically (`cla/google`, `header-check`, `tf-validate-ci`, `CodeQL`, and `pull-request-ci (bank-of-anthos-ci)`). Once the PR is approved and all checks pass, merge it into `main`.
 
-This process is going to trigger multiple CI checks as well as stage the release onto a temporary cluster. Once the PR has been approved and all checks are successfully passing, you can now merge the branch.
+## Publish release notes
 
-## Add notes to the release
+Once the PR is merged, the `Tag Release on Merge` workflow (`.github/workflows/tag-release.yaml`) automatically creates and pushes the annotated `vX.Y.Z` tag on the merged commit on `main`.
 
-Once the PR has been fully merged, the `Tag Release on Merge` workflow automatically tags the merged commit on `main` with `vX.Y.Z`. You are then ready to create a new release for that [tag](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags) (or create the tag targeting `main` directly from the GitHub Releases UI if the workflow has not finished):
-- Click the breadcrumbs on the row of the latest tag that was created in the [tags](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags) page
-- Select the `Create release` option
+1. Open the [tags page](https://github.com/GoogleCloudPlatform/bank-of-anthos/tags) and confirm `vX.Y.Z` exists (or create the tag targeting `main` from the GitHub Releases UI if the workflow has not finished).
+2. Click the menu on the `vX.Y.Z` tag row and select **Create release**.
+3. Write a concise summary of changes since the previous release (bug fixes, new features, notable dependency updates). See past [releases](https://github.com/GoogleCloudPlatform/bank-of-anthos/releases) for format examples.
 
-The release notes should contain a brief description of the changes since the previous release (like bug fixed and new features). For inspiration, you can look at the list of [releases](https://github.com/GoogleCloudPlatform/bank-of-anthos/releases).
+> **Note:** No release assets need to be uploaded manually; GitHub attaches source archives from the tagged revision automatically.
 
-> ***Note:*** No assets need to be uploaded. They are picked up automatically from the tagged revision
+## Deploy to the production environment
 
-## Deploy on the production environment
+After the release PR is merged and release notes are published, promote the staging builds to the live production instance (`https://cymbal-bank.fsi.cymbal.dev`):
 
-Once the release notes are published, you should then replace the version of the production environment to the newly published version.
-
-1. Open up the [Cloud Deploy dashboard](https://pantheon.corp.google.com/deploy/delivery-pipelines?project=bank-of-anthos-ci).
-
-2. For each service, click on it, verify that its staging version is green, and then click **Promote**.
+1. Open the [Cloud Deploy dashboard](https://pantheon.corp.google.com/deploy/delivery-pipelines?project=bank-of-anthos-ci).
+2. For each of the 6 service delivery pipelines (`frontend`, `userservice`, `contacts`, `ledgerwriter`, `balancereader`, `transactionhistory`), verify that the latest staging rollout is green and click **Promote**.
 
    ![Cloud Deploy](/docs/img/cloud-deploy.png)
 
-3. Wait for all promotion builds to be green.
-
-4. Verify that the production environment is still up and running: https://cymbal-bank.fsi.cymbal.dev
+3. Wait for all promotion rollouts to succeed.
+4. Verify the production deployment is healthy at https://cymbal-bank.fsi.cymbal.dev.
 
 ## Update the ledgermonolith bucket
 
-If changes has been made to the ledgermonolith, the artifacts need to be built and pushed to the GCS bucket:
+Check whether `src/ledgermonolith/` changed since the previous release tag:
+
+```sh
+git log vPREVIOUS..HEAD --oneline -- src/ledgermonolith/
 ```
+
+If there are commits affecting `src/ledgermonolith/`, rebuild and push the monolith artifacts to the GCS bucket:
+
+```sh
 export PROJECT_ID=bank-of-anthos-ci
 export GCS_BUCKET=bank-of-anthos-ci
 export ZONE=us-central1-c
@@ -128,4 +148,4 @@ make monolith-build
 
 ## Announce the new release internally
 
-Once the new release is out, you can now announce it via [g/bank-of-anthos-announce](https://groups.google.com/a/google.com/g/bank-of-anthos-announce).
+Once the release is published and production is updated, announce it via [g/bank-of-anthos-announce](https://groups.google.com/a/google.com/g/bank-of-anthos-announce).
